@@ -1,0 +1,93 @@
+main {
+  max-width: 46em;
+  margin: 0 auto;
+  padding: 2em 1em;
+}
+
+h2 {
+  margin-block: 1.5em 0.5em;
+}
+
+.card {
+  margin: 0.75em 0;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-medium);
+  background: var(--background-color-box);
+
+  > * + * {
+    border-top: 1px solid var(--border-color);
+  }
+}
+
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75em 1em;
+  padding: 0.75em 1em;
+
+  > :first-child {
+    flex: 1 12em;
+    overflow-wrap: anywhere;
+  }
+}
+
+select,
+input,
+button {
+  margin: 0;
+}
+
+details {
+  padding: 0.75em 1em;
+
+  > div {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(12em, 1fr));
+    gap: 1em;
+    padding-block: 1em 0.25em;
+  }
+
+  select,
+  input {
+    display: block;
+    width: 100%;
+    margin-top: 0.25em;
+  }
+}
+
+.setting select,
+.setting input {
+  width: 11em;
+}
+
+small {
+  display: block;
+  color: var(--text-color-deemphasized);
+}
+
+#add-site {
+  display: flex;
+  gap: 0.5em;
+
+  > input {
+    width: 20em;
+  }
+}
+
+[role="alert"],
+#warning {
+  padding: 0.75em 1em;
+  border: 1px solid currentColor;
+  border-radius: var(--border-radius-medium);
+}
+
+[role="alert"] {
+  font-weight: 600;
+}
+
+#token {
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}

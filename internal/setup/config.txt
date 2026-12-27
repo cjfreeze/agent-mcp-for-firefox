@@ -1,0 +1,52 @@
+# Changes to this file apply immediately.
+# The settings page, opened from the toolbar button, edits it too.
+
+# on or off. The toolbar button turns this off with one click.
+enabled = on
+
+# Where agents connect. 0.0.0.0 accepts every network this computer is on.
+address = 127.0.0.1
+port = 28417
+
+# Without a token, any program that can reach the address controls the browser.
+token_required = on
+
+# Web origins that may connect, separated by spaces, such as https://example.com
+allowed_origins =
+
+# The private connection between Firefox and the service. This computer only.
+link_port = 28418
+
+# Mark the tab an agent works in, and outline what it reads or uses. Firefox
+# draws this outside the page.
+show_activity = on
+
+# Everything below can also be set for one site, in a section such as
+# [example.com], or [*.example.com] for the site and its subdomains.
+
+# All tabs you opened yourself: off, read-only or full. "Agent access" in a
+# tab's menu changes one tab.
+human_tabs = off
+
+# Sites: ask, allow or never. "never" wins over every other setting.
+access = ask
+
+# Fill in saved logins and saved cards: on or off.
+saved_logins = off
+saved_cards = off
+
+# Upload files from one folder. "upload_folder = *" means any folder, except
+# Firefox's own profile folders.
+file_upload = off
+upload_folder =
+
+# Run JavaScript in pages. It can read everything in a page, also filled
+# passwords and cards.
+run_scripts = off
+
+# Read what sites send to a page, without cookies.
+network_responses = off
+
+# Allows everything from human_tabs down, for every site and all your tabs,
+# without asking. Uploads may come from any folder. Site sections still apply.
+full_access = off

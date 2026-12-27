@@ -1,0 +1,181 @@
+# Agent MCP for Firefox
+
+**Give your agent your browser, not your computer. And only when you want to.**
+
+Drop it into the Firefox you already have, and your agent can use your browser at the same time as you, as if it were you, including filling saved passwords if you let it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/tab-menu-dark.png">
+  <img src="docs/tab-menu-light.png" alt="A tab's menu in Firefox with Agent access open: Off, Read only and Full">
+</picture>
+
+- **You decide what it sees.** At first the agent sees only tabs it opened itself. To share one of yours, right-click the tab and choose **Agent access**: **Read only**, **Full** or **Off**. That lasts until the tab closes or Firefox restarts.
+- **You can point.** Right-click something on a page and choose **Point agent at this**, then ask about "this". In a tab you haven't shared, the item shares it read-only first.
+- **You see where it is.** Its own tabs carry a window icon, and tabs you share an eye. A bar moves under the tab it is working in, and an outline shows the element it reads or uses.
+- **It asks first.** Firefox asks you before the agent uses a site: allow once, always or never.
+- **One click stops it.** The toolbar button turns everything off, including calls that are running. It stays off until you turn it on.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/agent-at-work-dark.png">
+  <img src="docs/agent-at-work-light.png" alt="A tab the agent works in, with a bar under the tab and an outline around the button it uses">
+</picture>
+
+Computer-use tools work from screenshots and take over the mouse. This reads the page directly and works in background tabs, so you can keep using Firefox. For anything outside the browser, computer use is still the right tool.
+
+It is an [MCP](https://modelcontextprotocol.io) server that runs on your computer. Firefox itself does the work: a script runs inside it with the browser's own rights, loaded through [AutoConfig](https://support.mozilla.org/en-US/kb/customizing-firefox-using-autoconfig), Mozilla's mechanism for administrators. There is no extension and no patched browser. Read [SECURITY.md](SECURITY.md) before you install it.
+
+## How it compares
+
+Checked on 2026-12-26.
+
+| Approach | Real input events | Your own signed-in browser | Unmodified Firefox | Fills saved logins |
+|---|---|---|---|---|
+| This project | yes | yes | yes | yes |
+| Extension in Firefox | no [1] | yes | yes | no [2] |
+| [Mozilla's Firefox MCP](https://github.com/mozilla/firefox-mcp) | yes [3] | possible, not advised [4] | yes | no tool listed [5] |
+| [camoufox-mcp](https://github.com/whit3rabbit/camoufox-mcp), with a modified browser | yes [6] | no, a separate browser | no | no tool listed [7] |
+
+"Real" means that a page sees [`isTrusted`](https://developer.mozilla.org/en-US/docs/Web/API/Event/isTrusted) as `true`, as it does for your own clicks and keys.
+
+1. Tested on 162.0.2. [One project](https://github.com/Antoniojesus122/firefox-mcp) gets real events through an experimental extension API, on Developer Edition and Nightly only.
+2. The [WebExtension APIs](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API) give no access to saved passwords. Tested on 162.0.2.
+3. It drives Firefox through WebDriver. Tested on 162.0.2.
+4. Its README describes how to attach to a Firefox started with two flags, and advises a dedicated profile.
+5. See its [tool list](https://github.com/mozilla/firefox-mcp/blob/main/docs/tools.md).
+6. The README of its browser, [Camoucat](https://github.com/daijro/camoucat) (formerly Camoufox), describes trusted input. Not tested.
+7. See its README. Other servers for modified browsers were not checked.
+
+## Install
+
+You need Linux and Firefox 153 or newer. Windows and macOS are not supported yet.
+
+1. Install the program. With [Go](https://go.dev/dl/) 1.27 or newer, run this in a copy of this repository:
+
+   ```sh
+   go install .
+   ```
+
+   Go puts it in `~/go/bin`. If your shell doesn't find it, add that folder to your `PATH`.
+
+2. Set it up:
+
+   ```sh
+   agent-mcp-for-firefox setup
+   ```
+
+   Setup lets you choose a Firefox and a profile, and lists what it will write before it starts. Copying the script to `/etc/firefox` needs administrator rights; nothing else does. Every Firefox on the computer reads that folder, and each loads only one AutoConfig script. If setup finds a Firefox that already has one, it stops and changes nothing.
+
+   A small service starts when you log in. If your system has no systemd for users, start it yourself with `agent-mcp-for-firefox serve` and keep it running.
+
+3. Restart Firefox.
+
+4. Add the configuration that setup printed to your agent. It looks like this:
+
+   ```json
+   {
+     "mcpServers": {
+       "firefox": {
+         "type": "http",
+         "url": "http://127.0.0.1:28417/mcp",
+         "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+       }
+     }
+   }
+   ```
+
+`agent-mcp-for-firefox status` checks every piece and says how to fix what doesn't work. After an update of the program, run `setup` again and restart Firefox.
+
+`agent-mcp-for-firefox uninstall` removes everything that setup added, turns off the service, and asks about files that were changed since, such as your settings. Your profile and its data stay.
+
+## Settings
+
+Click the arrow of the toolbar button for the panel, and **Settings** there for the full page. Both edit one commented file, `agent-mcp-for-firefox/config` in your Firefox profile. Every change applies immediately, also to calls that are running.
+
+| Setting | Default | |
+|---|---|---|
+| `enabled` | `on` | The same as the toolbar button. |
+| `address`, `port` | `127.0.0.1`, `28417` | Where agents connect. |
+| `token_required` | `on` | Agents must send the token. |
+| `show_activity` | `on` | Marks the tab an agent works in, and outlines what it reads or uses. Firefox draws this outside the page. |
+| `human_tabs` | `off` | All your tabs: `off`, `read-only` or `full`. **Agent access** in a tab's menu or the panel changes one tab. |
+| `access` | `ask` | Sites: `ask`, `allow` or `never`. |
+| `saved_logins`, `saved_cards` | `off` | Agents may have Firefox fill them. |
+| `file_upload`, `upload_folder` | `off`, empty | Agents may upload files from this folder, or from any with `*`. Never from Firefox's own profile and cache folders. |
+| `run_scripts` | `off` | Agents may run JavaScript in pages. |
+| `network_responses` | `off` | Agents may read what sites send to a page. |
+| `full_access` | `off` | Allows everything from `human_tabs` down, for every site and all your tabs, without asking. Uploads may come from any folder. Site rules still apply. |
+
+From `human_tabs` down, a site can have its own settings:
+
+```ini
+[*.example.com]
+access = allow
+saved_logins = on
+
+[bank.example.com]
+access = never
+```
+
+The most specific rule wins, but "never" wins over everything, also over full access. A rule also limits the tabs you share one by one.
+
+If you choose less than **Full** for a tab the agent opened, that tab becomes yours.
+
+**Other computers.** To let agents connect from elsewhere, set `address` to an address of this computer, or to `0.0.0.0` for all of them. Traffic isn't encrypted, so use a private network or a TLS proxy that sets the `Host` header to the address and port above. Keep the token on: without it, anyone who can reach the port controls your browser.
+
+## Tools
+
+| | |
+|---|---|
+| Tabs | `list_tabs`, `open_tab`, `close_tab`, `navigate` |
+| Reading | `snapshot`, `read_text`, `screenshot`, `wait_for`, `pointed_element` |
+| Acting | `click`, `type_text`, `press_key`, `choose_option`, `scroll`, `handle_dialog` |
+| Filling | `list_logins`, `fill_login`, `list_cards`, `fill_card` |
+| Off until you turn them on | the filling tools, `upload_file`, `run_script`, `record_responses`, `read_responses` |
+
+`snapshot` lists what is on a page and gives its controls and other elements references, such as `e12`, that the other tools take. An old reference fails instead of landing on something else. `read_text` returns only the text. `pointed_element` returns what you pointed at last. MCP can't push it to the agent, so the agent learns of it with the result of its next call. Frames from other sites work too, if you allow those sites.
+
+## Passwords and cards
+
+**Saved in Firefox.** The agent names a login, and Firefox fills it, only on the exact origin it was saved for. Your agent can fill your saved card without ever seeing the number: Firefox fills it, and the agent gets only the brand and the last four digits. The exceptions are the site itself, scripts if you turn them on, and a screenshot of a field that shows its content. If you use a Primary Password, enter it yourself first.
+
+**Kept elsewhere.** The `fill` command reads a value from a pipe and types it into a field that the agent has found:
+
+```sh
+printf %s "$SITE_PASSWORD" | agent-mcp-for-firefox fill --tab TAB --field REF
+```
+
+Without a pipe it asks for the value and hides your typing. The value never passes through MCP. The agent can run this command itself without the value appearing in the conversation, but an agent with a shell could also print the variable.
+
+Both ways work only on HTTPS pages and on this computer's own, and never submit the form. Password fields, card fields and everything filled this way show as `(hidden)` to the agent, even if the page later reveals them. That doesn't cover:
+
+- a screenshot of a field that shows its content;
+- network responses and scripts, if you turn them on;
+- a site that repeats the value elsewhere on the page, or copies the field into another document, such as a frame or the next page;
+- a copy of a filled value with fewer than eight characters, such as a security code, in another field;
+- a card or password field that you or the site filled, if neither its type, its `autocomplete` attribute nor an English name such as `cardnumber` says what it is;
+- a secret you give the agent as text. The model and its logs will have it, so never do that.
+
+## For agents
+
+```sh
+go install .                                  # in a copy of this repository
+agent-mcp-for-firefox setup --yes             # if it finds several: add --firefox FOLDER, --profile FOLDER
+agent-mcp-for-firefox status --json           # exit code 0 when everything works
+agent-mcp-for-firefox uninstall --yes         # add --remove-changed to remove edited settings too
+```
+
+Setup uses `sudo` for one step. If that fails, it prints the command for the user to run. Then ask the user to restart Firefox. The settings are the user's: don't edit them to give yourself more access.
+
+## Limits
+
+- **A Firefox update could break this at any time.** It relies on AutoConfig scripts running with full rights, and on parts of Firefox that Mozilla doesn't promise to keep.
+- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. Snap and builds made by Linux distributions are not tested. Flatpak is not supported.
+- The settings are only as safe as your user account. A program that runs as you, including an agent with a shell, can edit the file.
+- It works in one profile of one Firefox, and all agents share the same tabs and settings.
+- The agent can't see or open private windows, Firefox's own pages or `file:` addresses. It can read local files only by uploading them, if you turn that on.
+- Date, time, color and range fields are set directly, without key events.
+- It doesn't imitate a person, avoid detection or solve CAPTCHAs. When a page shows reCAPTCHA, hCaptcha or Cloudflare Turnstile, the agent is told to ask you, and can't read or use that frame. Other checks are not recognized.
+
+## License
+
+[Apache 2.0](LICENSE). An independent project, not affiliated with or endorsed by Mozilla. Firefox is a trademark of the Mozilla Foundation.

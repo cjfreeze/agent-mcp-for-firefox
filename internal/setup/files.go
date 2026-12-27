@@ -1,0 +1,190 @@
+package setup
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"agent-mcp-for-firefox/firefox"
+	"agent-mcp-for-firefox/internal/app"
+	"agent-mcp-for-firefox/internal/state"
+)
+
+const autoConfigFile = "defaults/pref/" + app.Name + ".js"
+
+func hash(contents []byte) string {
+	sum := sha256.Sum256(contents)
+	return hex.EncodeToString(sum[:])
+}
+
+// differentFiles names the files of this version that are missing or different.
+func differentFiles(folder string) []string {
+	var names []string
+	for name, contents := range firefox.Files() {
+		if found, err := os.ReadFile(filepath.Join(folder, name)); err != nil || !bytes.Equal(found, contents) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// problemsIn describes the files of this version that are missing or different.
+func problemsIn(folder string) []string {
+	problems := differentFiles(folder)
+	for i, name := range problems {
+		file := filepath.Join(folder, name)
+		problems[i] = file + " is different from this version"
+		if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
+			problems[i] = file + " is missing"
+		} else if err != nil {
+			problems[i] = err.Error()
+		}
+	}
+	return problems
+}
+
+// namesOf lists the files of this version and those the record has.
+func namesOf(record state.Record) []string {
+	names := slices.Collect(maps.Keys(firefox.Files()))
+	names = slices.AppendSeq(names, maps.Keys(record.Files))
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// compare splits the files that exist into those that are as recorded, or as
+// in this version, and the rest.
+func compare(folder string, names []string, recorded map[string]string, files map[string][]byte) (unchanged, changed []string) {
+	for _, name := range names {
+		contents, err := os.ReadFile(filepath.Join(folder, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		sum, isRecorded := recorded[name]
+		current, isCurrent := files[name]
+		if err == nil && (isRecorded && (sum == "" || sum == hash(contents)) || isCurrent && bytes.Equal(contents, current)) {
+			unchanged = append(unchanged, name)
+		} else {
+			changed = append(changed, name)
+		}
+	}
+	return unchanged, changed
+}
+
+// foldersOf lists every folder the files need, from the outside in.
+func foldersOf(files map[string][]byte) []string {
+	needed := map[string]bool{}
+	for name := range files {
+		for folder := path.Dir(name); !needed[folder]; folder = path.Dir(folder) {
+			needed[folder] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(needed))
+}
+
+// changeFiles writes all of this version's files if write is set, and removes
+// the named ones. It asks for administrator rights only if it has to.
+func changeFiles(folder string, write bool, remove []string) error {
+	err := changeFilesHere(folder, write, remove)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return elevate(program, append([]string{"system-files", "--folder", folder, fmt.Sprintf("--write=%t", write)}, remove...))
+}
+
+// SystemFiles is the only command that runs with administrator rights. It can
+// change nothing but this program's own files.
+func SystemFiles(args []string) error {
+	flags := flag.NewFlagSet("system-files", flag.ExitOnError)
+	folder := flags.String("folder", "", "Firefox's configuration `folder`")
+	write := flags.Bool("write", false, "write this version's files")
+	flags.Parse(args)
+	return changeFilesHere(*folder, *write, flags.Args())
+}
+
+func changeFilesHere(folder string, write bool, remove []string) error {
+	if !filepath.IsAbs(folder) {
+		return errors.New("the folder must be an absolute path")
+	}
+	files := firefox.Files()
+	folders := foldersOf(files)
+	for _, name := range remove {
+		if !isOurs(name) && !slices.Contains(folders, name) {
+			return fmt.Errorf("%s does not belong to this program", name)
+		}
+	}
+	if write {
+		if err := makeFolder(os.Mkdir, os.Chmod, folder); err != nil {
+			return err
+		}
+	}
+	root, err := os.OpenRoot(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	if write {
+		for _, name := range folders {
+			if name == "." {
+				continue
+			}
+			if err := makeFolder(root.Mkdir, root.Chmod, name); err != nil {
+				return err
+			}
+		}
+		for name, contents := range files {
+			if err := root.WriteFile(name, contents, 0o644); err != nil {
+				return err
+			}
+			if err := root.Chmod(name, 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	for _, name := range remove {
+		removeOne := root.Remove
+		if name == "." {
+			name, removeOne = folder, os.Remove
+		}
+		// ErrExist means that something else is in the folder, so it stays.
+		if err := removeOne(name); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func isOurs(name string) bool {
+	return name == app.Name+".cfg" || name == autoConfigFile ||
+		strings.HasPrefix(name, app.Name+"/") && path.Clean(name) == name
+}
+
+// makeFolder creates a folder that every user can read, whatever the umask.
+func makeFolder(mkdir, chmod func(string, fs.FileMode) error, name string) error {
+	err := mkdir(name, 0o755)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return chmod(name, 0o755)
+}

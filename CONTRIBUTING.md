@@ -1,0 +1,39 @@
+# Contributing
+
+Bug reports and small, focused changes are welcome. For anything bigger, open an issue first.
+
+Out of scope for good: imitating a person, avoiding detection, solving CAPTCHAs, and browsers other than Firefox.
+
+## Layout
+
+| | |
+|---|---|
+| `main.go`, `fill.go` | the commands |
+| `internal/service` | MCP over HTTP, and the connection to Firefox |
+| `internal/link` | the authenticated connection itself |
+| `internal/setup` | setup, status and uninstall; one file per system |
+| `firefox/tools.json` | what agents see of each tool |
+| `firefox/script` | what runs inside Firefox: `tools/` in the browser, `page/` in the pages |
+| `test` | tests of the real program in a real Firefox |
+
+The rules for sites and tabs are in `permissions.sys.mjs`. Nothing a page sends back is trusted.
+
+## Checks
+
+You need Go 1.27 or newer and [Biome](https://biomejs.dev) 2.6.12.
+
+```sh
+gofmt -l .
+go vet ./...
+biome check .
+go test ./internal/...
+FIREFOX=/path/to/firefox go test -count=1 ./test
+```
+
+The last one starts Firefox in new profiles. It installs the script in `/etc/firefox`, which must be empty and writable, so use a container or a spare machine. Add `-run TestTyping` for one test, and `HEADED=1` to watch.
+
+A change in behavior needs a test. Comment only what the code can't say.
+
+## Dependencies
+
+- [`golang.org/x/term`](https://pkg.go.dev/golang.org/x/term), with `golang.org/x/sys`, hides what you type in `fill`. The standard library can't do that.

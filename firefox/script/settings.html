@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>%DISPLAY_NAME% settings</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="chrome://global/skin/in-content/common.css" />
+    <link rel="stylesheet" href="settings.css" />
+    <script type="module" src="chrome://global/content/elements/moz-toggle.mjs"></script>
+    <script type="module" src="settings.mjs"></script>
+  </head>
+  <body>
+    <main>
+      <h1>%DISPLAY_NAME%</h1>
+      <p>Changes apply immediately, also to anything an agent is doing right now.</p>
+      <p id="error" role="alert" hidden></p>
+      <p id="warning" hidden></p>
+
+      <section>
+        <h2>Access</h2>
+        <div class="card">
+          <div class="setting">
+            <span>Agent access</span>
+            <moz-toggle data-setting="enabled" aria-label="Agent access"></moz-toggle>
+          </div>
+          <label class="setting">
+            <span>
+              All your tabs
+              <small>What agents may do in the tabs you opened. “Agent access” in a tab's menu changes it for that tab. Agents always have full use of the tabs they open themselves.</small>
+            </span>
+            <select data-setting="human_tabs"></select>
+          </label>
+          <label class="setting">
+            <span>
+              Sites
+              <small>Whether agents may use sites that have no rule below.</small>
+            </span>
+            <select data-setting="access"></select>
+          </label>
+          <div class="setting">
+            <span>
+              Saved logins
+              <small>Agents may see your user names for a site and have Firefox fill in the password. They don't get the password.</small>
+            </span>
+            <moz-toggle data-setting="saved_logins" aria-label="Saved logins"></moz-toggle>
+          </div>
+          <div class="setting">
+            <span>
+              Saved cards
+              <small>Agents may see the brand and last four digits, and have Firefox fill in the card.</small>
+            </span>
+            <moz-toggle data-setting="saved_cards" aria-label="Saved cards"></moz-toggle>
+          </div>
+          <div class="setting">
+            <span>
+              File upload
+              <small>Agents may upload files from the folder below.</small>
+            </span>
+            <moz-toggle data-setting="file_upload" aria-label="File upload"></moz-toggle>
+          </div>
+          <label class="setting">
+            <span>
+              Upload folder
+              <small>A complete path, or * for any folder. Files in Firefox's own profile folders are never uploaded.</small>
+            </span>
+            <input type="text" data-setting="upload_folder" />
+          </label>
+          <div class="setting">
+            <span>
+              Scripts
+              <small>Agents may run their own JavaScript in pages. It can read everything a page holds, also filled passwords and cards.</small>
+            </span>
+            <moz-toggle data-setting="run_scripts" aria-label="Scripts"></moz-toggle>
+          </div>
+          <div class="setting">
+            <span>
+              Network responses
+              <small>Agents may read what sites send to a page, without cookies.</small>
+            </span>
+            <moz-toggle data-setting="network_responses" aria-label="Network responses"></moz-toggle>
+          </div>
+          <div class="setting">
+            <span>
+              Full access
+              <small>Allows everything above, for every site and all your tabs, without asking. Uploads may come from any folder. Rules below still apply.</small>
+            </span>
+            <moz-toggle data-setting="full_access" aria-label="Full access"></moz-toggle>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Site rules</h2>
+        <p>A rule replaces the settings above for one site. “Never” always wins.</p>
+        <div id="sites"></div>
+        <template id="rule">
+          <fieldset class="card">
+            <div class="setting">
+              <strong></strong>
+              <select data-setting="access" aria-label="Access"><option value="">As above</option></select>
+              <button type="button">Remove</button>
+            </div>
+            <details>
+              <summary>Other settings for this site</summary>
+              <div>
+                <label>All your tabs <select data-setting="human_tabs"><option value="">As above</option></select></label>
+                <label>Saved logins <select data-setting="saved_logins"><option value="">As above</option></select></label>
+                <label>Saved cards <select data-setting="saved_cards"><option value="">As above</option></select></label>
+                <label>File upload <select data-setting="file_upload"><option value="">As above</option></select></label>
+                <label>Upload folder <input type="text" data-setting="upload_folder" placeholder="As above" /></label>
+                <label>Scripts <select data-setting="run_scripts"><option value="">As above</option></select></label>
+                <label>Network responses <select data-setting="network_responses"><option value="">As above</option></select></label>
+                <label>Full access <select data-setting="full_access"><option value="">As above</option></select></label>
+              </div>
+            </details>
+          </fieldset>
+        </template>
+        <form id="add-site">
+          <input type="text" name="host" required aria-label="Site" placeholder="example.com or *.example.com" />
+          <button type="submit">Add rule</button>
+        </form>
+      </section>
+
+      <section>
+        <h2>On screen</h2>
+        <div class="card">
+          <div class="setting">
+            <span>
+              Show activity
+              <small>Marks the tab an agent works in, and outlines what it reads or uses. Firefox draws this outside the page.</small>
+            </span>
+            <moz-toggle data-setting="show_activity" aria-label="Show activity"></moz-toggle>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Connection</h2>
+        <p id="listening"></p>
+        <div class="card">
+          <label class="setting">
+            <span>
+              Address
+              <small>127.0.0.1 accepts only this computer. 0.0.0.0 accepts every network it is on.</small>
+            </span>
+            <input type="text" data-setting="address" />
+          </label>
+          <label class="setting">
+            <span>Port</span>
+            <input type="text" data-setting="port" inputmode="numeric" />
+          </label>
+          <div class="setting">
+            <span>
+              Token required
+              <small>Without a token, any program that can reach the address can control your browser.</small>
+            </span>
+            <moz-toggle data-setting="token_required" aria-label="Token required"></moz-toggle>
+          </div>
+          <div class="setting">
+            <span>
+              Token
+              <small>Agents send this to connect. A new one disconnects every agent that uses the old one.</small>
+            </span>
+            <span>
+              <output id="token" hidden></output>
+              <button type="button" id="show-token">Show</button>
+              <button type="button" id="copy-token">Copy</button>
+              <button type="button" id="new-token">Create a new one</button>
+            </span>
+          </div>
+          <label class="setting">
+            <span>
+              Allowed origins
+              <small>Web apps that may connect, separated by spaces. Normally empty.</small>
+            </span>
+            <input type="text" data-setting="allowed_origins" />
+          </label>
+          <label class="setting">
+            <span>
+              Private port
+              <small>Connects Firefox to the %DISPLAY_NAME% service. Change it only if another program uses it.</small>
+            </span>
+            <input type="text" data-setting="link_port" inputmode="numeric" />
+          </label>
+        </div>
+      </section>
+
+      <p>These settings are kept in <code id="path"></code>, which you can also edit yourself.</p>
+    </main>
+  </body>
+</html>

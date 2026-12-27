@@ -1,0 +1,67 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # In a private repository, runs only when started by hand.
+    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install Biome
+        run: |
+          curl -fsSLo biome https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%402.6.12/biome-linux-x64
+          echo "d28f1c467655b1e1dd0a90e3459d6f954c50a9e9f463838042fd82ddb2dee400  biome" | sha256sum --check
+          install -D biome "$HOME/.local/bin/biome" && rm biome
+      - run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: biome ci .
+      - run: go test -count=1 ./internal/...
+
+  firefox:
+    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Release, product: firefox-latest-ssl }
+          - { name: ESR, product: firefox-esr-latest-ssl }
+          - { name: Beta, product: firefox-beta-latest-ssl }
+          - { name: Nightly, product: firefox-nightly-latest-ssl }
+    name: Firefox ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install Firefox
+        run: |
+          curl -fsSL "https://download.mozilla.org/?product=${{ matrix.product }}&os=linux64&lang=en-US" | tar -xJ -C "$RUNNER_TEMP"
+          sudo rm -rf /etc/firefox && sudo install -d -o "$USER" /etc/firefox
+      - name: Test
+        env:
+          FIREFOX: ${{ runner.temp }}/firefox/firefox
+        run: |
+          version=$("$FIREFOX" --version)
+          echo "$version"
+          go test -count=1 -timeout 25m ./test || { echo "::error::The tests failed on $version"; exit 1; }

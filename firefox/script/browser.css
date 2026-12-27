@@ -1,0 +1,108 @@
+#agent-access-button {
+  list-style-image: url("icon-off.svg");
+
+  &[on] {
+    list-style-image: url("icon.svg");
+  }
+}
+
+#agent-access-panel {
+  width: 24em;
+
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  p[role="alert"] {
+    font-weight: 600;
+  }
+
+  .setting {
+    align-items: center;
+    justify-content: space-between;
+
+    > * {
+      margin-inline: 0;
+    }
+
+    > :last-child {
+      min-width: 9em;
+    }
+  }
+
+  .panel-subview-body {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+}
+
+/* The window icon is the agent's tab, the eye one of the user's that it may use. */
+.tabbrowser-tab[agent-access] .tab-content::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 4px;
+  background: url("icon.svg") center / contain no-repeat;
+  -moz-context-properties: fill;
+  fill: currentColor;
+}
+
+.tabbrowser-tab[agent-access="shared"] .tab-content::before {
+  background-image: url("icon-shared.svg");
+}
+
+/* A bar along the lower edge while a call runs, for any kind of tab. */
+.tabbrowser-tab[agent-working] .tab-background {
+  position: relative;
+}
+
+.tabbrowser-tab[agent-working] .tab-background::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: light-dark(var(--color-blue-50, AccentColor), var(--color-blue-30, AccentColor));
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: agent-working 600ms ease-in-out infinite alternate;
+  }
+}
+
+@keyframes agent-working {
+  from {
+    margin-inline-end: 60%;
+  }
+
+  to {
+    margin-inline-start: 60%;
+  }
+}
+
+.agent-outline {
+  overflow: clip;
+  pointer-events: none;
+  position: relative;
+
+  > div {
+    position: absolute;
+    box-sizing: border-box;
+    outline: 1px solid white; /* so that it shows on every color */
+    border: 2px solid var(--color-blue-50, AccentColor);
+    border-radius: 3px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    > [used] {
+      animation: agent-used 400ms ease-out;
+    }
+  }
+}
+
+@keyframes agent-used {
+  from {
+    background: color-mix(in srgb, var(--color-blue-50, AccentColor) 50%, transparent);
+  }
+}

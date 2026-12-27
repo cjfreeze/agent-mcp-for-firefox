@@ -1,0 +1,153 @@
+// Fills in secrets that the agent doesn't get to see. No message, result or log
+// entry here may contain one.
+
+import { config } from "../config.sys.mjs";
+import { ToolError } from "../errors.sys.mjs";
+import { pages } from "../pages.sys.mjs";
+import { switchedOff } from "../permissions.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  formAutofillStorage: "resource://autofill/FormAutofillStorage.sys.mjs",
+  OSKeyStore: "resource://gre/modules/OSKeyStore.sys.mjs",
+});
+
+export const listLogins = {
+  async run(call, { tab, element }) {
+    call.useTab(tab);
+    const { frame } = await findPlace(call, element, "read-only", "saved_logins");
+    const logins = await call.wait(savedLogins(frame));
+    return JSON.stringify({ site: originOf(frame), usernames: [...new Set(logins.map(({ username }) => username))] });
+  },
+};
+
+export const fillLogin = {
+  run(call, { tab, username, element }) {
+    call.useTab(tab);
+    return call.exclusively(async () => {
+      const { frame, target } = await findPlace(call, element, "full", "saved_logins");
+      const [login] = (await call.wait(savedLogins(frame))).filter((saved) => saved.username === username);
+      if (!login) {
+        throw new ToolError(`Firefox has no login with this user name for ${originOf(frame)}. Use list_logins.`);
+      }
+      return JSON.stringify(await fill(call, frame, "fill-login", { target, username, password: login.password }));
+    });
+  },
+};
+
+export const listCards = {
+  async run(call) {
+    call.require(() => (config.isOnSomewhere("saved_cards") ? {} : { refusal: switchedOff("saved_cards") }));
+    call.recheck();
+    const cards = await call.wait(savedCards());
+    return JSON.stringify(
+      cards.map((card) => ({ card: card.guid, brand: card["cc-type"], last_four: card["cc-number"].slice(-4) })),
+    );
+  },
+};
+
+export const fillCard = {
+  run(call, { tab, card: id, element }) {
+    call.useTab(tab);
+    return call.exclusively(async () => {
+      const { frame, target } = await findPlace(call, element, "full", "saved_cards");
+      const card = (await call.wait(savedCards())).find(({ guid }) => guid === id);
+      if (!card) {
+        throw new ToolError("Firefox has no card with this id. Use list_cards.");
+      }
+      await pages.ask(call, frame, "find-card-fields", { target });
+      const number = await call.wait(decryptNumber(card));
+      const details = Object.entries(card).filter(([key]) => /^cc-(?!number|csc)/.test(key));
+      return JSON.stringify(
+        await fill(call, frame, "fill-card", { target, card: { ...Object.fromEntries(details), "cc-number": number } }),
+      );
+    });
+  },
+};
+
+/** For the fill command. It isn't a tool, so that no agent passes a secret along. */
+export const fillValue = {
+  run(call, { tab, field, value }) {
+    call.useTab(tab);
+    return call.exclusively(async () => {
+      const { frame, target } = await findPlace(call, String(field), "full");
+      const { state, kind } = await fill(call, frame, "fill-value", { target, value: String(value) });
+      call.logged.element += ` ${kind}`;
+      if (state === "not filled") {
+        throw new ToolError("The page emptied the field again.");
+      }
+      return state === "filled"
+        ? "Filled."
+        : "Filled, but the field now holds something else. The page may have changed it.";
+    });
+  },
+};
+
+/** The document to fill in, once the agent may, and only if nobody can listen in. */
+async function findPlace(call, element, needs, feature) {
+  const place =
+    element === undefined
+      ? { frame: await pages.open(call, needs, feature) }
+      : await pages.find(call, element, needs, feature);
+  for (let context = place.frame.browsingContext; context; context = context.parent) {
+    if (!context.currentWindowGlobal?.documentPrincipal.isOriginPotentiallyTrustworthy) {
+      throw new ToolError("Saved logins, cards and secrets are only for HTTPS pages and this computer.", "refused");
+    }
+  }
+  return place;
+}
+
+function fill(call, frame, name, data) {
+  call.recheck();
+  call.mayHaveActed = true;
+  return pages.ask(call, frame, name, data);
+}
+
+/** The site as Firefox writes it in saved logins. */
+function originOf(frame) {
+  const { scheme, displayHostPort } = frame.documentPrincipal.URI;
+  return `${scheme}://${displayHostPort}`;
+}
+
+/** The logins saved for exactly this origin, newest password first. */
+async function savedLogins(frame) {
+  requireUnlocked();
+  const logins = await Services.logins.searchLoginsAsync({ origin: originOf(frame) });
+  return logins
+    .filter(({ httpRealm }) => httpRealm === null)
+    .map((login) => login.QueryInterface(Ci.nsILoginMetaInfo))
+    .sort((a, b) => b.timePasswordChanged - a.timePasswordChanged);
+}
+
+async function savedCards() {
+  await lazy.formAutofillStorage.initialize();
+  return lazy.formAutofillStorage.creditCards.getAll();
+}
+
+async function decryptNumber(card) {
+  requireUnlocked();
+  const { creditCards } = lazy.formAutofillStorage;
+  try {
+    // Firefox ESR 153 has no decryptField.
+    return await (creditCards.decryptField?.(card, "cc-number") ??
+      lazy.OSKeyStore.decrypt(card["cc-number-encrypted"], "formautofill_cc"));
+  } catch (error) {
+    if (error.result !== Cr.NS_ERROR_ABORT) {
+      throw error;
+    }
+    throw new ToolError(
+      "The saved cards are locked. Ask the user to unlock the system's keyring, then try again.",
+      "locked",
+    );
+  }
+}
+
+/** Reading a login or card while Firefox is locked would open a password prompt. */
+function requireUnlocked() {
+  if (!Services.logins.isLoggedIn) {
+    throw new ToolError(
+      "Firefox is locked. Ask the user to open Passwords in Firefox and enter the Primary Password, then try again.",
+      "locked",
+    );
+  }
+}
