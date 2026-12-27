@@ -73,12 +73,7 @@ export const config = {
     const latest = ++switches;
     Services.prefs.setBoolPref(OFF_PREF, true);
     notify();
-    const file = Services.dirsvc.get("PrefF", Ci.nsIFile);
-    try {
-      Services.prefs.savePrefFile(file); // Without the file, it would return before anything is written.
-    } catch (problem) {
-      console.error(problem);
-    }
+    savePrefs();
     let isSaved = true;
     try {
       await this.set(null, "enabled", "off");
@@ -87,7 +82,7 @@ export const config = {
       }
     } catch (problem) {
       console.error(problem);
-      isSaved = await saysOff(file.path);
+      isSaved = await isOffSaved();
     }
     if (latest === switches) {
       isPrefSaved = isSaved;
@@ -98,6 +93,7 @@ export const config = {
   async turnOn() {
     switches++;
     Services.prefs.clearUserPref(OFF_PREF);
+    savePrefs(); // An earlier switch to off may still be in the file.
     try {
       await this.set(null, "enabled", "on");
     } finally {
@@ -108,10 +104,21 @@ export const config = {
 
 const isForcedOff = () => Services.prefs.getBoolPref(OFF_PREF, false);
 
-/** Firefox doesn't report that it couldn't write its preferences, so this looks at the file. */
-async function saysOff(path) {
+const prefsFile = () => Services.dirsvc.get("PrefF", Ci.nsIFile);
+
+function savePrefs() {
   try {
-    return (await IOUtils.readUTF8(path)).split(/\r?\n/).includes(`user_pref("${OFF_PREF}", true);`);
+    Services.prefs.savePrefFile(prefsFile()); // Without the file, it would return before anything is written.
+  } catch (problem) {
+    console.error(problem);
+  }
+}
+
+/** Firefox doesn't report that it couldn't write its preferences, so this looks at the file. */
+async function isOffSaved() {
+  try {
+    const lines = (await IOUtils.readUTF8(prefsFile().path)).split(/\r?\n/);
+    return lines.includes(`user_pref("${OFF_PREF}", true);`);
   } catch {
     return false;
   }

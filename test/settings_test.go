@@ -133,28 +133,42 @@ func TestOffWorksWhenTheConfigCannotBeWritten(t *testing.T) {
 
 func (b *browser) preferences() string { return filepath.Join(b.profile, "prefs.js") }
 
-func TestOffLastsWhenFirefoxIsKilled(t *testing.T) {
+func TestSwitchLastsWhenFirefoxIsKilled(t *testing.T) {
 	b := start(t, allowAll)
-	check(t, os.Mkdir(b.dir.Config()+".new", 0o700)) // so that only the preference can say off
-	for _, moment := range []string{"after the click", "after the promise", "after the click", "after the promise"} {
-		b.eventually("the preferences to be without it", func() bool {
-			text, err := os.ReadFile(b.preferences())
-			return err == nil && !strings.Contains(string(text), app.Name+".off")
-		})
-		b.clickButton()
-		if moment == "after the promise" {
-			b.openPanel()
-			b.panelSays("It stays off until you turn it on")
-		}
+	restart := func() {
 		b.stopFirefox()
 		b.startFirefox()
 		b.waitUntilConnected()
+	}
+	b.clickButton()
+	b.savesOff()
+	b.openPanel()
+	b.clickToggle()
+	b.comesBack()
+	restart()
+	b.succeeds(b.call("list_tabs", nil))
+
+	check(t, os.Mkdir(b.dir.Config()+".new", 0o700)) // so that only the preference can say off
+	for _, moment := range []string{"after the click", "after the promise", "after off, on and off"} {
+		switch moment {
+		case "after the click":
+			b.clickButton()
+		case "after the promise":
+			b.clickButton()
+			b.openPanel()
+			b.panelSays("It stays off until you turn it on")
+		default:
+			b.openPanel()
+			b.js(`for (let i = 0; i < 3; i++) ` + panel + `.querySelector("moz-toggle").click()`)
+		}
+		restart()
 		if r := b.call("list_tabs", nil); !r.isError {
 			t.Fatalf("access is on again when Firefox is killed %s", moment)
 		}
 		b.openPanel()
 		b.clickToggle()
-		b.comesBack()
+		restart()
+		b.succeeds(b.call("list_tabs", nil))
 	}
 }
 
