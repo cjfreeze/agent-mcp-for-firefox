@@ -2,6 +2,8 @@
 
 [![Test](https://github.com/cjfreeze/agent-mcp-for-firefox/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/cjfreeze/agent-mcp-for-firefox/actions/workflows/test.yml)
 [![Firefox 153+](https://img.shields.io/badge/Firefox-153%2B-FF7139?logo=firefoxbrowser&logoColor=white)](#limits)
+[![Latest release](https://img.shields.io/github/v/release/cjfreeze/agent-mcp-for-firefox)](https://github.com/cjfreeze/agent-mcp-for-firefox/releases/latest)
+[![Go Report Card](https://goreportcard.com/badge/github.com/cjfreeze/agent-mcp-for-firefox)](https://goreportcard.com/report/github.com/cjfreeze/agent-mcp-for-firefox)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 
 **Give your agent your browser, not your computer. And only when you want to.**
@@ -53,25 +55,32 @@ Checked on 2026-12-26.
 
 You need Linux and Firefox 153 or newer. Windows and macOS are not supported yet.
 
-1. Install the program. With [Go](https://go.dev/dl/) 1.27 or newer, run this in a copy of this repository:
+1. Download the program from the [releases page](https://github.com/cjfreeze/agent-mcp-for-firefox/releases), compare its checksum, and unpack it:
 
    ```sh
-   go install .
+   name=agent-mcp-for-firefox-0.1.0-linux-x64
+   from=https://github.com/cjfreeze/agent-mcp-for-firefox/releases/download/v0.1.0
+   curl -fL -O "$from/$name.tar.gz" -O "$from/SHA256SUMS"
+   sha256sum --check --ignore-missing SHA256SUMS && tar -xzf "$name.tar.gz"
    ```
 
-   Go puts it in `~/go/bin`. If your shell doesn't find it, add that folder to your `PATH`.
+   This is for x86-64. For arm64, write `linux-arm64` in the first line; that program is not tested.
+
+   Or, with [Go](https://go.dev/dl/) 1.27 or newer, run `go install github.com/cjfreeze/agent-mcp-for-firefox@latest`. Go puts the program in `~/go/bin`.
 
 2. Set it up:
 
    ```sh
-   agent-mcp-for-firefox setup
+   "$name/agent-mcp-for-firefox" setup
    ```
+
+   After `go install`, that is `~/go/bin/agent-mcp-for-firefox setup`.
 
    Setup lets you choose a Firefox and a profile, and lists what it will write before it starts. Copying the script to `/etc/firefox` needs administrator rights; nothing else does. Every Firefox on the computer reads that folder, and each loads only one AutoConfig script. If setup finds a Firefox that already has one, it stops and changes nothing.
 
-   Setup also puts a copy of the program in `~/.local/share/agent-mcp-for-firefox`, or in the same folder of `XDG_DATA_HOME` if that is set. Everything uses that copy from then on.
+   Setup also puts a copy of the program in `~/.local/share/agent-mcp-for-firefox`, or in the same folder of `XDG_DATA_HOME` if that is set. Everything uses that copy from then on, so you can delete the download.
 
-   A small service starts when you log in. If your system has no systemd for users, start it yourself with `agent-mcp-for-firefox serve` and keep it running.
+   A small service starts when you log in. If your system has no systemd for users, setup prints the command that starts it. Keep that running.
 
 3. Restart Firefox.
 
@@ -89,9 +98,19 @@ You need Linux and Firefox 153 or newer. Windows and macOS are not supported yet
    }
    ```
 
-`agent-mcp-for-firefox status` checks every piece and says how to fix what doesn't work. After an update of the program, run `setup` again and restart Firefox.
+**Check:** this looks at every piece and says how to fix what doesn't work.
 
-`agent-mcp-for-firefox uninstall` removes everything that setup added, turns off the service, and asks about files that were changed since, such as your settings. Your profile and its data stay.
+```sh
+~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox status
+```
+
+**Update:** download the new version, run its setup in the same way, and restart Firefox. Your settings and the token stay.
+
+**Remove:** this removes everything that setup added, turns off the service, and asks about files that were changed since, such as your settings. Your profile and its data stay.
+
+```sh
+~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox uninstall
+```
 
 ## Settings
 
@@ -163,11 +182,15 @@ Both ways work only on HTTPS pages and on this computer's own, and never submit 
 
 ## For agents
 
+Download the program as in step 1 of [Install](#install). Then:
+
 ```sh
-go install .                                  # in a copy of this repository
-agent-mcp-for-firefox setup --yes             # if it finds several: add --firefox FOLDER, --profile FOLDER
-agent-mcp-for-firefox status --json           # exit code 0 when everything works
-agent-mcp-for-firefox uninstall --yes         # add --remove-changed to remove edited settings too
+# If it finds several: add --firefox FOLDER, --profile FOLDER.
+"$name/agent-mcp-for-firefox" setup --yes
+# The exit code is 0 when everything works.
+~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox status --json
+# Add --remove-changed to remove edited settings too.
+~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox uninstall --yes
 ```
 
 Setup uses `sudo` for one step. If that fails, it prints the command for the user to run; run setup again after that. Then ask the user to restart Firefox. The settings are the user's: don't edit them to give yourself more access.

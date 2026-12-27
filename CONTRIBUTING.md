@@ -16,7 +16,7 @@ Out of scope for good: imitating a person, avoiding detection, solving CAPTCHAs,
 | `firefox/tools.json` | what agents see of each tool |
 | `firefox/script` | what runs inside Firefox: `tools/` in the browser, `page/` in the pages |
 | `test` | tests of the real program in a real Firefox |
-| `release` | builds the packages for npm, PyPI and GitHub into `dist` |
+| `release` | builds the archives for the releases page into `dist`, and packages for npm and PyPI, which are not published yet |
 
 The rules for sites and tabs are in `permissions.sys.mjs`. Nothing a page sends back is trusted.
 

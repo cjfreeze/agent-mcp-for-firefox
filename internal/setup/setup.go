@@ -61,7 +61,7 @@ func Setup(args []string) error {
 	}
 	if program.IsOlder(app.Version, old.Program.Version) {
 		if *yes {
-			return fmt.Errorf("version %s is installed, and this is version %s. If you used npx or uvx, add @latest to the name. To go back to the older version, run setup without --yes", old.Program.Version, app.Version)
+			return fmt.Errorf("version %s is installed, and this is version %s. To go back to the older version, run setup without --yes", old.Program.Version, app.Version)
 		}
 		fmt.Printf("Version %s is installed. This replaces it with the older version %s.\n\n", old.Program.Version, app.Version)
 	}

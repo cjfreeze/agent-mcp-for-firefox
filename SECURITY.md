@@ -26,7 +26,7 @@ The [README](README.md#passwords-and-cards) lists where a filled value can still
 ## Turning it off
 
 - **Now:** click the toolbar button. It cancels running calls, and stays off when Firefox restarts.
-- **For good:** `agent-mcp-for-firefox uninstall`, then restart Firefox.
+- **For good:** `~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox uninstall`, then restart Firefox.
 
 ## Changing the token
 
