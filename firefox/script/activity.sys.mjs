@@ -26,8 +26,8 @@ export const activity = {
   },
 
   /**
-   * Outlines an element until shortly after the call has ended. place returns
-   * where the element is, or null. Nothing waits for this.
+   * Outlines an element until shortly after the call has ended, whenever it is
+   * in sight. place returns where the element is, or null. Nothing waits for this.
    */
   async outline(call, place, isUsed) {
     const browser = call.tab.linkedBrowser;
@@ -48,8 +48,9 @@ export const activity = {
       if (area) {
         box ??= boxIn(browser, isUsed);
         put(box, area, browser);
-      } else {
-        end = Math.min(end, start + FLASH);
+      } else if (ChromeUtils.now() >= start + FLASH) {
+        layerOf(browser)?.remove();
+        box = null;
       }
       if (call.isOver) {
         end = Math.min(end, ChromeUtils.now() + LINGER);

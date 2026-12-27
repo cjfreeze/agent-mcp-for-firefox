@@ -196,7 +196,9 @@ func (b *browser) stopFirefox() {
 // configure replaces the config file, as the user could at any time.
 func (b *browser) configure(settings string) {
 	b.settings = settings
-	b.write(b.dir.Config(), fmt.Sprintf("port = %d\nlink_port = %d\n%s\n", b.port, b.linkPort, settings))
+	update := b.dir.Config() + ".test"
+	b.write(update, fmt.Sprintf("port = %d\nlink_port = %d\n%s\n", b.port, b.linkPort, settings))
+	check(b, os.Rename(update, b.dir.Config())) // Nobody may read half a file.
 }
 
 func (b *browser) write(path, text string) {

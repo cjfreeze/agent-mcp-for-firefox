@@ -29,22 +29,50 @@ func (b *browser) starts(tool string, with args) <-chan result {
 	return call
 }
 
-// mark is the place of the outline in the page's part of the window, or nil.
-func (p *page) mark() []float64 {
-	p.Helper()
-	var place []float64
-	p.decode(p.js(tabsModule+`
-		const browser = tabs.find(args[0]).linkedBrowser;
-		const box = browser.parentNode.querySelector(".agent-outline > div")?.getBoundingClientRect();
-		const page = browser.getBoundingClientRect();
-		return box ? [box.x - page.x, box.y - page.y, box.width, box.height] : null;
-	`, p.tab), &place)
-	return place
+// An outline is what Firefox draws around an element of the page.
+type outline struct {
+	Place   []float64 // in the page's part of the window
+	Flashes bool
 }
 
-// isOutlined waits until the outline is around an element of the page, or of its first frame.
-func (p *page) isOutlined(frame bool, id string) {
+const outlineModule = tabsModule + `
+	const browser = tabs.find(args[0]).linkedBrowser;
+	const box = () => browser.parentNode.querySelector(".agent-outline > div");
+`
+
+// recordOutline notes the outline from now on, because it can be gone before the test looks.
+func (p *page) recordOutline() {
 	p.Helper()
+	p.js(outlineModule+`
+		browser.lastOutline = null;
+		new browser.documentGlobal.MutationObserver(() => {
+			if (box()) {
+				const { x, y, width, height } = box().getBoundingClientRect();
+				const page = browser.getBoundingClientRect();
+				browser.lastOutline = { Place: [x - page.x, y - page.y, width, height], Flashes: box().hasAttribute("used") };
+			}
+		}).observe(browser.parentNode, { subtree: true, childList: true, attributes: true });
+	`, p.tab)
+}
+
+// lastOutline is the latest outline since recordOutline, or nil.
+func (p *page) lastOutline() *outline {
+	p.Helper()
+	var last *outline
+	p.decode(p.js(outlineModule+`return browser.lastOutline`, p.tab), &last)
+	return last
+}
+
+func (p *page) hasOutline() bool {
+	p.Helper()
+	return p.js(outlineModule+`return Boolean(box())`, p.tab) == "true"
+}
+
+// isOutlined waits until the latest outline is around an element of the page,
+// or of its first frame. It returns whether that outline flashes.
+func (p *page) isOutlined(frame bool, id string) bool {
+	p.Helper()
+	var last *outline
 	p.eventually("the outline around "+id, func() bool {
 		var want []float64
 		p.decode(p.inPage(frame, `(() => {
@@ -59,14 +87,17 @@ func (p *page) isOutlined(frame bool, id string) {
 			})()`), &corner)
 			want[0], want[1] = want[0]+corner[0], want[1]+corner[1]
 		}
-		got := p.mark()
-		for i := range got {
-			if math.Abs(got[i]-want[i]) > 1 {
+		if last = p.lastOutline(); last == nil {
+			return false
+		}
+		for i := range want {
+			if math.Abs(last.Place[i]-want[i]) > 1 {
 				return false
 			}
 		}
-		return got != nil
+		return true
 	})
+	return last.Flashes
 }
 
 // watch makes the page look for every trace that something drawn on it could leave.
@@ -114,12 +145,14 @@ func TestActivity(t *testing.T) {
 	call := b.starts("wait_for", waiting) // in a background tab
 	b.show(p.tab)
 	ends(call)
-	b.eventually("the mark to go", func() bool { return !b.isWorking(p.tab) && p.mark() == nil })
+	b.eventually("the mark to go", func() bool { return !b.isWorking(p.tab) && !p.hasOutline() })
 
 	p.inPage(false, watch)
 	p.inPage(false, `new Promise((resolve) => setTimeout(resolve, 500))`)
 	before := p.inPage(false, traces)
 	plain := screenshot()
+	p.recordOutline()
+	waiting["seconds"] = 60
 	call = b.later("wait_for", waiting)
 	p.isOutlined(false, "field")
 	if after := p.inPage(false, traces); after != before {
@@ -139,10 +172,12 @@ func TestActivity(t *testing.T) {
 	p.isOutlined(false, "field")
 
 	b.configure(allowAll + "\nshow_activity = off")
-	b.eventually("the setting to work", func() bool { return !b.isWorking(p.tab) && p.mark() == nil })
-	ends(call)
-	p.does("click", args{"element": field})
-	if b.isWorking(p.tab) || p.mark() != nil {
+	b.eventually("the setting to work", func() bool { return !b.isWorking(p.tab) && !p.hasOutline() })
+	p.inPage(false, `document.getElementById("field").remove()`)
+	b.succeeds(<-call)
+	p.recordOutline()
+	p.click(`button "Press"`)
+	if b.isWorking(p.tab) || p.lastOutline() != nil {
 		t.Error("the activity is shown although the setting is off")
 	}
 }
@@ -152,25 +187,33 @@ func TestOutlineOfActions(t *testing.T) {
 	b := start(t, allowAll)
 	p := b.page(s.url("one.test", "/frame?src="+s.url("two.test", "/controls")))
 	b.show(p.tab)
-	flashes := func() bool {
-		return b.js(tabsModule+`
-			return !!tabs.find(args[0]).linkedBrowser.parentNode.querySelector(".agent-outline > [used]");
-		`, p.tab) == "true"
-	}
+	p.recordOutline()
 	p.succeeds(p.try("read_text", args{"element": p.ref(`button "Press"`)}))
-	p.isOutlined(true, "plain")
-	if flashes() {
+	if p.isOutlined(true, "plain") {
 		t.Error("reading flashes")
 	}
+	p.recordOutline()
 	p.click(`button "Press"`)
-	p.isOutlined(true, "plain")
-	if !flashes() {
+	if !p.isOutlined(true, "plain") {
 		t.Error("a click doesn't flash")
 	}
+	p.recordOutline()
 	p.does("type_text", args{"element": p.ref(`textbox "Field"`), "text": "new"})
 	p.isOutlined(true, "field")
+	p.recordOutline()
 	p.does("press_key", args{"key": "Tab"})
 	p.isOutlined(true, "area")
+
+	p.inPage(true, `scrollTo(0, 0)`)
+	p.recordOutline()
+	typing := b.later("type_text", args{"tab": p.tab, "element": p.ref(`textbox "Field"`), "text": strings.Repeat("word ", 50_000)})
+	p.isOutlined(true, "field")
+	p.inPage(false, `new Promise((resolve) => setTimeout(resolve, 1000))`)
+	if !p.hasOutline() {
+		t.Error("the outline goes while the agent still types")
+	}
+	p.inPage(true, `document.activeElement.blur()`)
+	b.fails(<-typing, "the focus moved")
 	p.click(`link "Go on"`)
-	b.eventually("the outline to go with its page", func() bool { return p.mark() == nil })
+	b.eventually("the outline to go with its page", func() bool { return !p.hasOutline() })
 }
