@@ -40,8 +40,22 @@ func (b *browser) saveCard() {
 	b.js(`
 		const { formAutofillStorage } = ChromeUtils.importESModule("resource://autofill/FormAutofillStorage.sys.mjs");
 		await formAutofillStorage.initialize();
-		await formAutofillStorage.creditCards.add({ "cc-name": "Test Owner", "cc-number": args[0], "cc-exp-month": 4, "cc-exp-year": 2031 });
+		// Firefox may be moving its cards to another storage just then, and loses a card that is added meanwhile.
+		do {
+			await formAutofillStorage.creditCards.add({ "cc-name": "Test Owner", "cc-number": args[0], "cc-exp-month": 4, "cc-exp-year": 2031 });
+		} while (!(await formAutofillStorage.creditCards.getAll()).length);
 	`, cardNumber)
+}
+
+// card returns the id of the only saved card.
+func (b *browser) card() string {
+	b.Helper()
+	var cards []struct{ Card string }
+	b.decode(b.succeeds(b.call("list_cards", nil)), &cards)
+	if len(cards) != 1 {
+		b.Fatalf("%d cards are listed, want 1", len(cards))
+	}
+	return cards[0].Card
 }
 
 // lock sets a Primary Password and locks Firefox with it.
@@ -235,10 +249,9 @@ func TestShortFilledValuesCannotBeGuessed(t *testing.T) {
 	p = b.page(s.url("localhost", "/plain"))
 	p.inPage(false, "void (document.body.innerHTML = `<form>"+strings.Repeat(`<input autocomplete="cc-number" maxlength="4">`, 4)+
 		`<input autocomplete="cc-exp-month"><input autocomplete="cc-exp-year"></form><input aria-label="Notes">`+"`)")
-	var cards []struct{ Card string }
-	b.decode(b.succeeds(b.call("list_cards", nil)), &cards)
+	card := b.card()
 	b.eventually("the card to be filled", func() bool {
-		p.try("fill_card", args{"card": cards[0].Card})
+		p.try("fill_card", args{"card": card})
 		return strings.Contains(p.inPage(false, `[...document.querySelectorAll("form input")].map(({ value }) => value).join()`), "1111")
 	})
 	p.look()
@@ -274,10 +287,9 @@ func TestCopiesOfFilledFieldsStayHidden(t *testing.T) {
 	}
 
 	b.saveCard()
-	var cards []struct{ Card string }
-	b.decode(b.succeeds(b.call("list_cards", nil)), &cards)
+	card := b.card()
 	p := b.page(s.url("localhost", "/pay"))
-	b.succeeds(p.try("fill_card", args{"card": cards[0].Card}))
+	b.succeeds(p.try("fill_card", args{"card": card}))
 	p.inPage(false, `void (() => { const field = document.createElement("input"); field.value = "4111 1111 1111 1111"; document.body.replaceChildren(field) })()`)
 	hidden(p, "card number")
 }
@@ -337,12 +349,11 @@ func TestLockedFirefox(t *testing.T) {
 	b.saveLogin("http://localhost:"+s.port, "ann")
 	b.saveCard()
 	b.lock()
-	var cards []struct{ Card string }
-	b.decode(b.succeeds(b.call("list_cards", nil)), &cards)
+	card := b.card()
 	login := b.page(s.url("localhost", "/login"))
 	b.fails(login.try("list_logins", args{}), "locked")
 	b.fails(login.try("fill_login", args{"username": "ann"}), "locked")
-	b.fails(b.page(s.url("localhost", "/pay")).try("fill_card", args{"card": cards[0].Card}), "locked")
+	b.fails(b.page(s.url("localhost", "/pay")).try("fill_card", args{"card": card}), "locked")
 	if windows := b.js(`return [...Services.wm.getEnumerator(null)].length`); windows != "1" {
 		t.Error("a password prompt opened")
 	}

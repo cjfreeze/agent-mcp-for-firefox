@@ -53,9 +53,9 @@ Checked on 2026-12-26.
 
 ## Install
 
-You need Linux and Firefox 153 or newer. Windows and macOS are not supported yet.
+You need Linux and Firefox 153 or newer from Mozilla. Ubuntu's own Firefox is a Snap, which has only had a short test. [Mozilla's instructions](https://support.mozilla.org/en-US/kb/install-firefox-linux) show how to install its `.deb` package instead. Windows and macOS are not supported yet.
 
-1. Download the program from the [releases page](https://github.com/cjfreeze/agent-mcp-for-firefox/releases), compare its checksum, and unpack it:
+1. Download the program from the [releases page](https://github.com/cjfreeze/agent-mcp-for-firefox/releases), compare its checksum, and unpack it. You need `curl`; on Ubuntu: `sudo apt install curl`.
 
    ```sh
    name=agent-mcp-for-firefox-0.1.0-linux-x64
@@ -68,7 +68,7 @@ You need Linux and Firefox 153 or newer. Windows and macOS are not supported yet
 
    Or, with [Go](https://go.dev/dl/) 1.27 or newer, run `go install github.com/cjfreeze/agent-mcp-for-firefox@latest`. Go puts the program in `~/go/bin`.
 
-2. Set it up:
+2. Set it up, in the same terminal:
 
    ```sh
    "$name/agent-mcp-for-firefox" setup
@@ -76,7 +76,7 @@ You need Linux and Firefox 153 or newer. Windows and macOS are not supported yet
 
    After `go install`, that is `~/go/bin/agent-mcp-for-firefox setup`.
 
-   Setup lets you choose a Firefox and a profile, and lists what it will write before it starts. Copying the script to `/etc/firefox` needs administrator rights; nothing else does. Every Firefox on the computer reads that folder, and each loads only one AutoConfig script. If setup finds a Firefox that already has one, it stops and changes nothing.
+   If there is more than one Firefox or profile, setup lets you choose. It lists what it will write before it starts. Copying the script to `/etc/firefox` needs administrator rights; nothing else does. Every Firefox on the computer reads that folder, and each loads only one AutoConfig script. If setup finds a Firefox that already has one, it stops and changes nothing.
 
    Setup also puts a copy of the program in `~/.local/share/agent-mcp-for-firefox`, or in the same folder of `XDG_DATA_HOME` if that is set. Everything uses that copy from then on, so you can delete the download.
 
@@ -198,7 +198,8 @@ Setup uses `sudo` for one step. If that fails, it prints the command for the use
 ## Limits
 
 - **A Firefox update could break this at any time.** It relies on AutoConfig scripts running with full rights, and on parts of Firefox that Mozilla doesn't promise to keep.
-- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. Linux on arm64, Snap and builds made by Linux distributions are not tested. Flatpak is not supported.
+- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. Linux on arm64 and builds made by Linux distributions are not tested. Flatpak is not supported.
+- Ubuntu's Snap has only had a short test: setup, opening and reading a page, and uninstall. Uploads may not work there, because the Snap limits which folders Firefox can read.
 - The settings are only as safe as your user account. A program that runs as you, including an agent with a shell, can edit the file.
 - It works in one profile of one Firefox, and all agents share the same tabs and settings.
 - The agent can't see or open private windows, Firefox's own pages or `file:` addresses. It can read local files only by uploading them, if you turn that on.

@@ -529,9 +529,12 @@ func TestNotesOnClosedFrames(t *testing.T) {
 				b.configure(test.settings)
 				p := &page{browser: b, tab: open(s.url("one.test", "/other"))}
 				p.inPage(false, fmt.Sprintf(`document.body.appendChild(document.createElement("iframe")).src = %q`, test.frame))
+				// A refused load is an empty document for a moment, before its error page.
 				b.eventually("the frame", func() bool {
-					text := b.succeeds(p.try("read_text", args{}))
-					return strings.Contains(text, "(Not read: ") && !strings.Contains(text, "still loading")
+					return b.js(tabsModule+`
+						const [frame] = tabs.find(args[0]).linkedBrowser.browsingContext.children;
+						return Boolean(frame?.currentWindowGlobal) && !frame.currentWindowGlobal.isInitialDocument;
+					`, p.tab) == "true"
 				})
 				p.look()
 				var waited struct{ Note string }
@@ -553,7 +556,7 @@ func TestNotesOnClosedFrames(t *testing.T) {
 	}
 }
 
-// watchFrames adds 20 frames one by one, looks at each until it settles, and returns the notes.
+// watchFrames adds 20 frames one by one, looks at each until a moment after it settles, and returns the notes.
 const watchFrames = tabsModule + `
 	const { pages } = ChromeUtils.importESModule("chrome://agent-mcp-for-firefox/content/pages.sys.mjs");
 	const { closedFrame, siteOf } = ChromeUtils.importESModule("chrome://agent-mcp-for-firefox/content/permissions.sys.mjs");
@@ -565,7 +568,8 @@ const watchFrames = tabsModule + `
 	for (let i = 0; i < 20; i++) {
 		const others = new Set(page.children);
 		messageManager.loadFrameScript("data:," + encodeURIComponent(add), false);
-		for (const end = Date.now() + 100; Date.now() < end; await new Promise((resolve) => Services.tm.dispatchToMainThread(resolve))) {
+		let isSettled = false;
+		for (let end = Date.now() + 5000; Date.now() < end; await new Promise((resolve) => Services.tm.dispatchToMainThread(resolve))) {
 			const context = page.children.find((child) => !others.has(child));
 			const frame = context?.currentWindowGlobal;
 			if (how === "stop" && frame && !siteOf(frame)) {
@@ -574,6 +578,11 @@ const watchFrames = tabsModule + `
 			// A refused load is an empty document for a moment, before its error page.
 			if (frame && !(how === "refuse" ? frame.isInitialDocument : pages.isPlaceholder(frame))) {
 				during.add(closedFrame(tab, frame, false) ?? "none");
+			}
+			// Until its load starts, a frame is an empty document of the page around it.
+			if (!isSettled && frame && (how === "stop" ? !siteOf(frame) && !pages.isPlaceholder(frame) : !frame.isInitialDocument)) {
+				isSettled = true;
+				end = Date.now() + 100;
 			}
 		}
 	}

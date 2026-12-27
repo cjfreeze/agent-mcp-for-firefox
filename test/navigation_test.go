@@ -58,6 +58,10 @@ func TestReadingDuringTheLoad(t *testing.T) {
 	var tabs []struct{ ID string }
 	b.decode(b.succeeds(b.call("list_tabs", nil)), &tabs)
 	tab := tabs[0].ID
+	// The first request leaves a moment before Firefox reports the load.
+	b.eventually("Firefox to report the load", func() bool {
+		return b.js(tabsModule+`return tabs.find(args[0]).linkedBrowser.browsingContext.webProgress.isLoadingDocument`, tab) == "true"
+	})
 	b.fails(b.call("read_text", args{"tab": tab}), "still loading")
 
 	waiting := b.later("wait_for", args{"tab": tab, "text": "Hello"})
