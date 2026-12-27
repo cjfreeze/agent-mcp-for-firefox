@@ -2,7 +2,9 @@ package setup
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -120,6 +122,9 @@ func foreignAutoConfig(chosen string) error {
 		}
 		for _, path := range matches {
 			text, err := os.ReadFile(path)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // A link to a file that is gone, such as one in /etc/firefox.
+			}
 			if err != nil {
 				return err
 			}

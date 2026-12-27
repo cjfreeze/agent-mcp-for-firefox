@@ -344,6 +344,18 @@ func TestSetupRefuses(t *testing.T) {
 	c.refuses(second, setup(firefoxPath)...)
 }
 
+// Packages link to their settings in /etc/firefox, which the user may have removed.
+func TestSetupFollowsLinks(t *testing.T) {
+	c := newComputer(t)
+	target := filepath.Join(c.home, "settings.js")
+	link := filepath.Join(configFolder, "defaults/pref/link.js")
+	check(t, os.MkdirAll(filepath.Dir(link), 0o755))
+	check(t, os.Symlink(target, link))
+	c.setup()
+	c.write(target, `pref("general.config.filename", "other.cfg");`, 0o644)
+	c.refuses(link, "setup", "--yes", "--firefox", firefoxPath)
+}
+
 func TestSetupAsks(t *testing.T) {
 	c := newComputer(t)
 	second := c.addProfile("second")
