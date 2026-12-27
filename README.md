@@ -1,5 +1,9 @@
 # Agent MCP for Firefox
 
+[![Test](https://github.com/cjfreeze/agent-mcp-for-firefox/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/cjfreeze/agent-mcp-for-firefox/actions/workflows/test.yml)
+[![Firefox 153+](https://img.shields.io/badge/Firefox-153%2B-FF7139?logo=firefoxbrowser&logoColor=white)](#limits)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+
 **Give your agent your browser, not your computer. And only when you want to.**
 
 Drop it into the Firefox you already have, and your agent can use your browser at the same time as you, as if it were you, including filling saved passwords if you let it.
