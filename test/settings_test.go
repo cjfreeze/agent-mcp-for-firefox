@@ -3,6 +3,7 @@ package test
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -130,15 +131,39 @@ func TestOffWorksWhenTheConfigCannotBeWritten(t *testing.T) {
 	b.comesBack()
 }
 
+func (b *browser) preferences() string { return filepath.Join(b.profile, "prefs.js") }
+
+func TestOffLastsWhenFirefoxIsKilled(t *testing.T) {
+	b := start(t, allowAll)
+	check(t, os.Mkdir(b.dir.Config()+".new", 0o700)) // so that only the preference can say off
+	for _, moment := range []string{"after the click", "after the promise", "after the click", "after the promise"} {
+		b.eventually("the preferences to be without it", func() bool {
+			text, err := os.ReadFile(b.preferences())
+			return err == nil && !strings.Contains(string(text), app.Name+".off")
+		})
+		b.clickButton()
+		if moment == "after the promise" {
+			b.openPanel()
+			b.panelSays("It stays off until you turn it on")
+		}
+		b.stopFirefox()
+		b.startFirefox()
+		b.waitUntilConnected()
+		if r := b.call("list_tabs", nil); !r.isError {
+			t.Fatalf("access is on again when Firefox is killed %s", moment)
+		}
+		b.openPanel()
+		b.clickToggle()
+		b.comesBack()
+	}
+}
+
 func TestOffWorksWhenThePreferenceCannotBeSaved(t *testing.T) {
 	s := startSites(t)
 	b := start(t, allowAll)
-	b.js(`
-		const { prefs } = Services;
-		const fail = () => { throw new Error("The preferences can't be saved."); };
-		const get = (name) => typeof prefs[name] === "function" ? prefs[name].bind(prefs) : prefs[name];
-		Services.prefs = new Proxy({}, { get: (_, name) => name === "savePrefFile" ? fail : get(name) });
-	`)
+	preferences := b.preferences()
+	check(t, os.Remove(preferences))
+	check(t, os.MkdirAll(filepath.Join(preferences, "in the way"), 0o700))
 	blocker := b.dir.Config() + ".new"
 	check(t, os.Mkdir(blocker, 0o700))
 	call := b.running(s)

@@ -105,6 +105,20 @@ func TestUserReplacesTheLoadOfAClick(t *testing.T) {
 func TestReferencesEndWithThePage(t *testing.T) {
 	s := startSites(t)
 	b := start(t, allowAll)
+	// Firefox may drop a page that it keeps, such as when memory is short.
+	for range 5 {
+		if b.returnsToPage(s) {
+			return
+		}
+		t.Log("Firefox loaded the page again")
+	}
+	t.Fatal("Firefox never showed the page that it kept")
+}
+
+// returnsToPage checks that references don't outlive a visit to another page.
+// It reports whether Firefox kept the page and didn't load it again.
+func (b *browser) returnsToPage(s *sites) bool {
+	b.Helper()
 	p := b.page(s.url("one.test", "/controls"))
 	p.inPage(false, `addEventListener("pageshow", ({ persisted }) => { document.title = persisted; }), document.title = "waiting"`)
 	p.click(`link "Some long wrapped link"`)
@@ -115,11 +129,9 @@ func TestReferencesEndWithThePage(t *testing.T) {
 		title = p.inPage(false, "document.title")
 		return title != `"waiting"`
 	})
-	if title != `"true"` {
-		t.Fatalf("Firefox loaded the page again: %s", title)
-	}
 	b.fails(p.try("click", args{"element": p.ref(`button "Press"`)}), "not in the latest snapshot")
 	b.fails(p.try("snapshot", args{"part": 1}), "no part 1")
+	return title == `"true"`
 }
 
 func TestStoppedLoadsAreUnconfirmed(t *testing.T) {

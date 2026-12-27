@@ -73,12 +73,13 @@ export const config = {
     const latest = ++switches;
     Services.prefs.setBoolPref(OFF_PREF, true);
     notify();
+    const file = Services.dirsvc.get("PrefF", Ci.nsIFile);
     try {
-      Services.prefs.savePrefFile(null);
-      isPrefSaved = true;
-    } catch {
-      isPrefSaved = false;
+      Services.prefs.savePrefFile(file); // Without the file, it would return before anything is written.
+    } catch (problem) {
+      console.error(problem);
     }
+    let isSaved = true;
     try {
       await this.set(null, "enabled", "off");
       if (latest === switches) {
@@ -86,9 +87,13 @@ export const config = {
       }
     } catch (problem) {
       console.error(problem);
+      isSaved = await saysOff(file.path);
     }
-    settled = latest;
-    notify();
+    if (latest === switches) {
+      isPrefSaved = isSaved;
+      settled = latest;
+      notify();
+    }
   },
   async turnOn() {
     switches++;
@@ -102,6 +107,15 @@ export const config = {
 };
 
 const isForcedOff = () => Services.prefs.getBoolPref(OFF_PREF, false);
+
+/** Firefox doesn't report that it couldn't write its preferences, so this looks at the file. */
+async function saysOff(path) {
+  try {
+    return (await IOUtils.readUTF8(path)).split(/\r?\n/).includes(`user_pref("${OFF_PREF}", true);`);
+  } catch {
+    return false;
+  }
+}
 
 function offProblem() {
   if (!isForcedOff() || settled !== switches || settings.general.enabled !== "on") {
