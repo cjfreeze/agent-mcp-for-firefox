@@ -1,4 +1,4 @@
-module agent-mcp-for-firefox
+module github.com/cjfreeze/agent-mcp-for-firefox
 
 go 1.27
 

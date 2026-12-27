@@ -6,8 +6,9 @@ import (
 	"errors"
 	"sync"
 
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/link"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/link"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
 )
 
 // Result is a finished call, in MCP's own shape.
@@ -79,7 +80,7 @@ func (b *bridge) call(ctx context.Context, call Call, admitted func() bool) Resu
 	conn := b.conn
 	if conn == nil {
 		b.mu.Unlock()
-		return failure("Firefox is not running or not connected. Start Firefox, or run: " + app.Name + " status")
+		return failure("Firefox is not running or not connected. Start Firefox, or run: " + program.Command() + " status")
 	}
 	if version := b.state.Version; version != "" && version != app.Version {
 		b.mu.Unlock()

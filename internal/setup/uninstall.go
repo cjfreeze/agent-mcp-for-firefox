@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 
-	"agent-mcp-for-firefox/firefox"
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/config"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/service"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 func Uninstall(args []string) error {
@@ -38,7 +41,7 @@ func Uninstall(args []string) error {
 		return err
 	}
 
-	program, err := os.Executable()
+	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
@@ -58,9 +61,17 @@ func Uninstall(args []string) error {
 	removeOwn, changedOwn := compare(string(dir), slices.Sorted(maps.Keys(record.ProfileFiles)), record.ProfileFiles, nil)
 	contents, _ := os.ReadFile(autostart)
 	isOurs := contents != nil && record.Autostart != ""
-	isFound := !isOurs && bytes.Equal(contents, autostartFile(program))
-	removeAutostart := isOurs && hash(contents) == record.Autostart
+	isFound := !isOurs && bytes.Equal(contents, autostartFile(record.Program.Path))
+	removeAutostart := isOurs && state.Hash(contents) == record.Autostart
 	changedAutostart := isOurs && !removeAutostart
+	copied, err := os.ReadFile(record.Program.Path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	isForeign := isLink(record.Program.Path) || copied != nil && (record.Program.WasThere || record.Program.Hash == "")
+	isOurCopy := copied != nil && !isForeign
+	removeCopy := isOurCopy && state.Hash(copied) == record.Program.Hash
+	changedCopy := isOurCopy && !removeCopy
 
 	fmt.Println("Uninstall removes what setup created:")
 	onlyFolders := len(remove) == 0 && slices.ContainsFunc(folders, func(name string) bool {
@@ -76,8 +87,16 @@ func Uninstall(args []string) error {
 	if removeAutostart {
 		fmt.Printf("  %s\n", autostart)
 	}
+	if removeCopy {
+		fmt.Printf("  %s\n", record.Program.Path)
+	}
 	printPaths(string(dir), removeOwn)
 	stopsService := (isOurs || isFound) && hasAutostart()
+	if !stopsService {
+		if err := checkStopped(dir); err != nil {
+			return err
+		}
+	}
 	switch {
 	case stopsService && isFound:
 		fmt.Printf("It also turns off %s, which stays because setup didn't create it.\n", autostart)
@@ -90,11 +109,14 @@ func Uninstall(args []string) error {
 			return errors.Join(err, errors.New("stopped. Nothing was changed"))
 		}
 	}
-	if len(changed)+len(changedOwn) > 0 || changedAutostart {
+	if len(changed)+len(changedOwn) > 0 || changedAutostart || changedCopy {
 		fmt.Println("These were changed since setup:")
 		printPaths(folder, changed)
 		if changedAutostart {
 			fmt.Println("  " + autostart)
+		}
+		if changedCopy {
+			fmt.Println("  " + record.Program.Path)
 		}
 		printPaths(string(dir), changedOwn)
 		if !*all && !*yes {
@@ -108,16 +130,20 @@ func Uninstall(args []string) error {
 	}
 	if *all {
 		remove, removeOwn, removeAutostart = append(remove, changed...), append(removeOwn, changedOwn...), isOurs
+		removeCopy = isOurCopy
 	}
 
 	// This comes first, because it is the step that can be refused.
 	if len(remove) > 0 || onlyFolders {
-		if err := changeFiles(folder, false, append(remove, folders...)); err != nil {
+		if err := changeFiles(self, folder, false, append(remove, folders...)); err != nil {
 			return err
 		}
 	}
 	if stopsService {
 		if err := stopService(); err != nil {
+			return err
+		}
+		if err := checkStopped(dir); err != nil {
 			return err
 		}
 	}
@@ -129,13 +155,36 @@ func Uninstall(args []string) error {
 	if err := removeOwnFiles(dir, removeOwn); err != nil {
 		return err
 	}
+	if removeCopy {
+		if err := os.Remove(record.Program.Path); err != nil {
+			return err
+		}
+	}
+	if isForeign {
+		fmt.Printf("%s stays, because setup didn't create it.\n", record.Program.Path)
+	} else if removeCopy || copied == nil {
+		removeFolder(filepath.Dir(record.Program.Path))
+	}
 	if err := state.Forget(); err != nil {
 		return err
 	}
 	if left := len(firefox.Files()) - len(differentFiles(folder)); left > 0 {
 		fmt.Printf("%d files stay in %s, because setup didn't create them.\n", left, folder)
 	}
-	fmt.Printf("\nRemoved. If Firefox is open, restart it. The program itself is still at %s\n", program)
+	fmt.Println("\nRemoved. If Firefox is open, restart it.")
+	return nil
+}
+
+// checkStopped finds a service that the user started, which only the user can stop.
+func checkStopped(dir state.Dir) error {
+	if _, err := service.Ask(dir); err == nil {
+		return errors.New("the service is still running. Stop it, then run uninstall again")
+	}
+	settings, _ := config.Load(dir)
+	if conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", settings.LinkPort)); err == nil {
+		conn.Close()
+		fmt.Printf("Something uses port %d, and uninstall couldn't check whether that is the service. If you started it yourself, stop it: press Ctrl+C where it runs, or end the process %s.\n", settings.LinkPort, app.Name)
+	}
 	return nil
 }
 
@@ -151,9 +200,12 @@ func removeOwnFiles(dir state.Dir, names []string) error {
 			return err
 		}
 	}
-	err := os.Remove(string(dir))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Printf("%s stays, because it still has files in it.\n", dir)
-	}
+	removeFolder(string(dir))
 	return nil
+}
+
+func removeFolder(folder string) {
+	if err := state.RemoveFolder(folder); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Printf("%s stays, because it still has files in it or is a link.\n", folder)
+	}
 }

@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/link"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/link"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 const token = "0123456789abcdef0123456789abcdef"
@@ -33,7 +33,8 @@ type fixture struct {
 
 func start(t *testing.T, extra ...string) *fixture {
 	t.Helper()
-	f := &fixture{T: t, dir: state.InProfile(t.TempDir()), port: freePort(t), linkPort: freePort(t), stopped: make(chan error, 1)}
+	port, linkPort := freePorts(t)
+	f := &fixture{T: t, dir: state.InProfile(t.TempDir()), port: port, linkPort: linkPort, stopped: make(chan error, 1)}
 	os.Mkdir(string(f.dir), 0o700)
 	f.write(f.dir.Token(), token)
 	f.write(f.dir.LinkKey(), hex.EncodeToString(linkKey))
@@ -75,6 +76,16 @@ func (f *fixture) eventually(what string, done func() bool) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	f.Fatalf("waited too long for %s; state %+v", what, f.service.state())
+}
+
+// freePorts returns two ports that differ. The system may offer the same one twice.
+func freePorts(t *testing.T) (int, int) {
+	first := freePort(t)
+	for {
+		if second := freePort(t); second != first {
+			return first, second
+		}
+	}
 }
 
 func freePort(t *testing.T) int {

@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 )
 
 //go:embed tools.json

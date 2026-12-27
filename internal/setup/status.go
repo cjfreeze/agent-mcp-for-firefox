@@ -9,10 +9,11 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/config"
-	"agent-mcp-for-firefox/internal/service"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/config"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/service"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 // piece is one line of the status. Fix is a command, or what the user must do.
@@ -23,10 +24,16 @@ type piece struct {
 	Fix     string `json:"fix,omitempty"`
 }
 
-const (
-	runSetup       = "run: " + app.Name + " setup"
-	restartFirefox = "start Firefox, or restart it if it is open"
-)
+const restartFirefox = "start Firefox, or restart it if it is open"
+
+// runSetup names the copy only if the copy works, because then it is the one
+// that runs this.
+func runSetup() string {
+	if command := program.Command(); command != app.Name {
+		return "run: " + command + " setup"
+	}
+	return "run setup the way you did the first time"
+}
 
 func Status(args []string) error {
 	flags := flag.NewFlagSet(app.Name+" status", flag.ExitOnError)
@@ -73,28 +80,24 @@ func printPieces(pieces []piece) {
 }
 
 func inspect() ([]piece, error) {
-	program, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
 	record, err := state.Load()
 	if err != nil {
-		p := piece{Name: "Setup", Detail: "not done", Fix: runSetup}
+		p := piece{Name: "Setup", Detail: "not done", Fix: "run this program again, with setup instead of status"}
 		if !errors.Is(err, state.ErrNotSetUp) {
-			p = broken(p, err.Error(), "delete that file, then "+runSetup)
+			p = broken(p, err.Error(), "delete that file, then "+runSetup())
 		}
-		return []piece{{Name: "Program", Working: true, Detail: app.Version + ", " + program}, p}, nil
+		return []piece{p}, nil
 	}
 
 	dir := record.Dir()
 	status, serviceErr := service.Ask(dir)
 	settings, configErr := config.Load(dir)
 	return []piece{
-		{Name: "Program", Working: true, Detail: app.Version + ", " + program},
+		programPiece(record.Program),
 		configPiece(dir, configErr, status.Firefox.Error),
 		tokenPiece(dir, settings, configErr),
 		filesPiece(configFolder(record.Firefox)),
-		autostartPiece(program, serviceErr == nil),
+		autostartPiece(record.Program, serviceErr == nil),
 		servicePiece(dir, status, serviceErr, configErr),
 		connectionPiece(status.Firefox),
 		versionPiece(status.Firefox),
@@ -102,10 +105,18 @@ func inspect() ([]piece, error) {
 	}, nil
 }
 
+func programPiece(copied state.Program) piece {
+	p := piece{Name: "Program", Working: true, Detail: copied.Version + ", " + copied.Path}
+	if err := program.Check(copied); err != nil {
+		return broken(p, err.Error(), runSetup())
+	}
+	return p
+}
+
 func configPiece(dir state.Dir, err error, firefoxError string) piece {
 	p := piece{Name: "Config", Working: true, Detail: dir.Config()}
 	if _, missing := os.Stat(dir.Config()); missing != nil {
-		return broken(p, missing.Error(), runSetup)
+		return broken(p, missing.Error(), runSetup())
 	}
 	if err != nil && config.HasToken(dir) {
 		return broken(p, err.Error(), "correct the file")
@@ -120,9 +131,9 @@ func tokenPiece(dir state.Dir, settings config.Endpoint, configErr error) piece 
 	p := piece{Name: "Token", Working: true, Detail: dir.Token()}
 	switch {
 	case !config.HasToken(dir):
-		return broken(p, dir.Token()+" is missing or too short", runSetup)
+		return broken(p, dir.Token()+" is missing or too short", runSetup())
 	case !isPrivate(dir.Token()) || !isPrivate(dir.LinkKey()):
-		return broken(p, "other users of this computer can read the token or the private key", runSetup)
+		return broken(p, "other users of this computer can read the token or the private key", runSetup())
 	case configErr == nil && !settings.TokenRequired:
 		p.Detail = "not required, because token_required is off"
 	}
@@ -137,17 +148,20 @@ func filesPiece(folder string) piece {
 		problems = append(problems[:most], fmt.Sprintf("and %d more", extra))
 	}
 	if len(problems) > 0 {
-		return broken(p, strings.Join(problems, "; "), runSetup)
+		return broken(p, strings.Join(problems, "; "), runSetup())
 	}
 	return p
 }
 
-func autostartPiece(program string, isRunning bool) piece {
+func autostartPiece(copied state.Program, isRunning bool) piece {
 	p := piece{Name: "Autostart", Working: true}
 	if !hasAutostart() {
 		p.Detail = "not available without systemd"
 		if !isRunning {
-			return broken(p, p.Detail, "run: "+app.Name+" serve")
+			if program.Check(copied) != nil {
+				return broken(p, p.Detail, runSetup())
+			}
+			return broken(p, p.Detail, "run: "+program.Quote(copied.Path)+" serve")
 		}
 		return p
 	}
@@ -158,13 +172,13 @@ func autostartPiece(program string, isRunning bool) piece {
 	p.Detail = path
 	contents, err := os.ReadFile(path)
 	if err != nil {
-		return broken(p, path+" is missing", runSetup)
+		return broken(p, path+" is missing", runSetup())
 	}
-	if string(contents) != string(autostartFile(program)) {
-		return broken(p, path+" was changed, or starts another copy of the program", runSetup)
+	if string(contents) != string(autostartFile(copied.Path)) {
+		return broken(p, path+" was changed, or starts another copy of the program", runSetup())
 	}
 	if !isAutostartOn() {
-		return broken(p, path+" is turned off, so the service won't start when you log in", runSetup)
+		return broken(p, path+" is turned off, so the service won't start when you log in", runSetup())
 	}
 	return p
 }
@@ -173,13 +187,13 @@ func servicePiece(dir state.Dir, status service.Status, err, configErr error) pi
 	p := piece{Name: "Port", Working: true, Detail: status.Endpoint.Listening}
 	switch {
 	case err != nil:
-		return broken(p, "the service is not running: "+whyNotRunning(dir, err).Error(), runSetup)
+		return broken(p, "the service is not running: "+whyNotRunning(dir, err).Error(), runSetup())
 	case configErr != nil:
 		return broken(p, "every request is refused until the problem above is fixed", "")
 	case status.Endpoint.Error != "":
 		return broken(p, status.Endpoint.Error, "correct the settings")
 	case status.Version != app.Version:
-		return broken(p, "the service still runs version "+status.Version, runSetup)
+		return broken(p, "the service still runs version "+status.Version, runSetup())
 	case status.Endpoint.Warning != "":
 		p.Detail += ". " + status.Endpoint.Warning
 	}

@@ -5,6 +5,8 @@
 package state
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +14,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 )
 
 // Dir is the program's folder inside a Firefox profile.
@@ -31,6 +33,10 @@ type Record struct {
 	// Previous is set while Dir moves here from another profile.
 	Previous string `json:"previous,omitempty"`
 	Firefox  string `json:"firefox"`
+	// Program is the lasting copy of this program.
+	Program Program `json:"program,omitzero"`
+	// NextProgram is set while another copy takes the place of Program.
+	NextProgram Program `json:"next_program,omitzero"`
 	// Files and Folders are the ones setup created in Firefox's configuration
 	// folder, relative to it. Files maps each name to its SHA-256.
 	Files   map[string]string `json:"files,omitempty"`
@@ -42,9 +48,23 @@ type Record struct {
 	Autostart string `json:"autostart,omitempty"`
 }
 
+// Hash returns the SHA-256 that the record keeps of a file.
+func Hash(contents []byte) string {
+	sum := sha256.Sum256(contents)
+	return hex.EncodeToString(sum[:])
+}
+
+type Program struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Hash    string `json:"sha256"`
+	// WasThere is true if setup found the same program there, so it is the user's.
+	WasThere bool `json:"was_there,omitempty"`
+}
+
 func (r Record) Dir() Dir { return InProfile(r.Profile) }
 
-var ErrNotSetUp = fmt.Errorf("not set up yet. Run: %s setup", app.Name)
+var ErrNotSetUp = errors.New("not set up yet. Run this program's setup command first")
 
 func RecordPath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -79,6 +99,12 @@ func Load() (Record, error) {
 		}
 		record.Previous = ""
 	}
+	if record.NextProgram.Hash != "" {
+		if contents, err := os.ReadFile(record.NextProgram.Path); err == nil && Hash(contents) == record.NextProgram.Hash {
+			record.Program = record.NextProgram
+		}
+		record.NextProgram = Program{}
+	}
 	return record, nil
 }
 
@@ -109,6 +135,18 @@ func Forget() error {
 	if err := os.Remove(path); err != nil {
 		return err
 	}
-	os.Remove(filepath.Dir(path)) // Fails if something else is in it.
+	RemoveFolder(filepath.Dir(path)) // Fails if something else is in it.
 	return nil
+}
+
+// RemoveFolder removes an empty folder, but not a link to one.
+func RemoveFolder(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a folder", path)
+	}
+	return os.Remove(path)
 }

@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
-	"agent-mcp-for-firefox/firefox"
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 // systemctl stands in for systemd, so that the tests leave the real one alone.
@@ -86,8 +88,13 @@ func (c *computer) write(path, text string, mode fs.FileMode) {
 func (c *computer) command(name string, args ...string) *exec.Cmd {
 	command := exec.Command(name, args...)
 	command.Env = append(os.Environ(), "HOME="+c.home, "XDG_CONFIG_HOME="+filepath.Join(c.home, ".config"),
-		"PATH="+c.bin+":"+os.Getenv("PATH"))
+		"XDG_DATA_HOME="+filepath.Join(c.home, ".local/share"), "PATH="+c.bin+":"+os.Getenv("PATH"))
 	return command
+}
+
+// copied is where setup puts the copy of the program.
+func (c *computer) copied() string {
+	return filepath.Join(c.home, ".local/share", app.Name, app.Name)
 }
 
 func (c *computer) run(args ...string) (string, error) {
@@ -642,7 +649,7 @@ func TestOnlyTheCopyIsElevated(t *testing.T) {
 	check(t, os.Chmod(configFolder, 0o555))
 	c.write(filepath.Join(c.bin, "sudo"), "#!/bin/sh\nexit 1\n", 0o755)
 	output, err := c.run("setup", "--yes", "--firefox", firefoxPath)
-	if err == nil || !strings.Contains(output, "sudo "+program+" system-files --folder /etc/firefox --write=true\n") {
+	if err == nil || !strings.Contains(output, "sudo "+c.copied()+" system-files --folder /etc/firefox --write=true\n") {
 		t.Errorf("without administrator rights: %v\n%s", err, output)
 	}
 
@@ -657,7 +664,471 @@ func TestOnlyTheCopyIsElevated(t *testing.T) {
 	}
 	log, err := os.ReadFile(filepath.Join(c.bin, "sudo.log"))
 	check(t, err)
-	if commands := strings.Count(string(log), "\n"); commands != 2 || strings.Count(string(log), " system-files ") != 2 {
-		t.Errorf("these ran with administrator rights:\n%s", log)
+	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+	for _, line := range lines {
+		if !strings.HasPrefix(line, c.copied()+" system-files --folder /etc/firefox --write=") {
+			t.Errorf("this ran with administrator rights: %s", line)
+		}
 	}
+	if len(lines) != 2 {
+		t.Errorf("%d commands ran with administrator rights", len(lines))
+	}
+	if _, err := os.Stat(c.copied()); err == nil {
+		t.Error("uninstall left the copy")
+	}
+}
+
+// npx and uvx run the program from a cache that can disappear.
+func TestCopy(t *testing.T) {
+	c := newComputer(t)
+	cached := filepath.Join(c.home, "cache/program")
+	contents, err := os.ReadFile(program)
+	check(t, err)
+	c.write(cached, string(contents), 0o755)
+	runCached := func(args ...string) (string, error) {
+		output, err := c.command(cached, args...).CombinedOutput()
+		return string(output), err
+	}
+	setup := []string{"setup", "--yes", "--firefox", firefoxPath}
+
+	c.write(c.copied(), "mine", 0o755)
+	c.refuses(c.copied(), setup...)
+	check(t, os.Remove(c.copied()))
+	output, err := runCached(setup...)
+	if err != nil || !strings.Contains(output, c.copied()+" fill --tab TAB") || strings.Contains(output, cached) {
+		t.Fatalf("setup from the cache: %v\n%s", err, output)
+	}
+	unit, err := os.ReadFile(filepath.Join(c.home, ".config/systemd/user", app.Name+".service"))
+	check(t, err)
+	if strings.Contains(string(unit), cached) || !strings.Contains(string(unit), c.copied()) {
+		t.Errorf("the service starts another program:\n%s", unit)
+	}
+	check(t, os.Remove(cached))
+	if detail := c.status().detail("Program"); detail != app.Version+", "+c.copied() {
+		t.Errorf("status says %q", detail)
+	}
+
+	// Whichever version is started, the installed one answers.
+	recordPath := filepath.Join(c.home, ".config", app.Name, "setup.json")
+	record, err := os.ReadFile(recordPath)
+	check(t, err)
+	check(t, os.Remove(c.copied()))
+	const other = "#!/bin/sh\necho \"installed: $*\"\nexit 3\n"
+	c.write(c.copied(), other, 0o755)
+	install := func(version string) {
+		changed := strings.Replace(string(record), `"version": "`+app.Version, `"version": "`+version, 1)
+		c.write(recordPath, strings.Replace(changed, state.Hash(contents), state.Hash([]byte(other)), 1), 0o600)
+	}
+	for _, version := range []string{"99.0.0", "0.0.1"} {
+		install(version)
+		for _, command := range []string{"status --json", "uninstall --yes", "fill --tab 1 --field e1", "serve"} {
+			output, err := c.run(strings.Fields(command)...)
+			if ended, ok := errors.AsType[*exec.ExitError](err); !ok || ended.ExitCode() != 3 {
+				t.Errorf("%s ended with %v", command, err)
+			}
+			if want := "version " + version + " is installed and answers: " + c.copied() + "\ninstalled: " + command + "\n"; !strings.HasSuffix(output, want) {
+				t.Errorf("%s printed:\n%s", command, output)
+			}
+		}
+	}
+	install("99.0.0")
+	c.refuses("version 99.0.0 is installed", setup...)
+	install("0.0.1")
+	c.setup()
+	if detail := c.status().detail("Program"); detail != app.Version+", "+c.copied() {
+		t.Errorf("after the update, status says %q", detail)
+	}
+
+	// Another program took the place of the copy.
+	c.write(recordPath, strings.Replace(string(record), `"sha256": "`, `"sha256": "0`, 1), 0o600)
+	if detail := c.status().broken()["Program"]; !strings.Contains(detail, "was changed") {
+		t.Errorf("status says %q", detail)
+	}
+	c.setup()
+
+	check(t, os.Remove(c.copied()))
+	if detail := c.status().broken()["Program"]; detail != c.copied()+" is missing" {
+		t.Errorf("status says %q", detail)
+	}
+	c.setup()
+	if broken := c.status().broken(); broken["Program"] != "" || broken["Autostart"] != "" {
+		t.Errorf("not working after the repair: %v", broken)
+	}
+
+	// The copy can remove itself. A changed one is neither run nor removed.
+	if output, err := c.command(c.copied(), "uninstall", "--yes").CombinedOutput(); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Dir(c.copied())); err == nil {
+		t.Error("uninstall left the copy")
+	}
+	c.setup()
+	check(t, os.Remove(c.copied()))
+	changed := "#!/bin/sh\necho changed\n"
+	c.write(c.copied(), changed, 0o755)
+	if output, err := c.run("uninstall", "--yes"); err != nil || !strings.Contains(output, "  "+c.copied()+"\n") {
+		t.Errorf("uninstall: %v\n%s", err, output)
+	}
+	if left, err := os.ReadFile(c.copied()); err != nil || string(left) != changed {
+		t.Errorf("uninstall left %q, %v", left, err)
+	}
+}
+
+func TestCopyLeavesOtherFilesAlone(t *testing.T) {
+	contents, err := os.ReadFile(program)
+	check(t, err)
+	c := newComputer(t)
+	c.write(c.copied(), string(contents), 0o644)
+	c.write(c.copied()+".new", "mine", 0o644)
+	c.setup()
+	c.setup()
+	if output, err := c.command(c.copied(), "uninstall", "--yes").CombinedOutput(); err != nil || !strings.Contains(string(output), c.copied()+" stays") {
+		t.Errorf("uninstall: %v\n%s", err, output)
+	}
+	for path, want := range map[string]string{c.copied(): string(contents), c.copied() + ".new": "mine"} {
+		if left, err := os.ReadFile(path); err != nil || string(left) != want {
+			t.Errorf("uninstall changed %s: %v", path, err)
+		}
+	}
+
+	// Setup makes the copy next to them.
+	check(t, os.Remove(c.copied()))
+	c.setup()
+	if output, err := c.run("uninstall", "--yes"); err != nil {
+		t.Errorf("uninstall: %v\n%s", err, output)
+	}
+	if left := filesIn(c.files(), filepath.Dir(c.copied())); len(left) != 1 || left[c.copied()+".new"] != "mine" {
+		t.Errorf("this is left: %q", slices.Collect(maps.Keys(left)))
+	}
+}
+
+func TestInterruptedUpdate(t *testing.T) {
+	contents, err := os.ReadFile(program)
+	check(t, err)
+	update, next := string(contents)+"1", string(contents)+"2" // More bytes at the end change only the hash.
+	run := func(c *computer, version string) (string, error) {
+		path := filepath.Join(c.home, "update")
+		c.write(path, version, 0o755)
+		output, err := c.command(path, "setup", "--yes").CombinedOutput()
+		return string(output), err
+	}
+	recordPath := func(c *computer) string { return filepath.Join(c.home, ".config", app.Name, "setup.json") }
+	// stopBeforeRename leaves things as an update does that stops there.
+	stopBeforeRename := func(c *computer, change func(*state.Program)) {
+		data, err := os.ReadFile(recordPath(c))
+		check(t, err)
+		var record state.Record
+		check(t, json.Unmarshal(data, &record))
+		record.NextProgram = state.Program{Path: c.copied(), Version: app.Version, Hash: state.Hash([]byte(update))}
+		change(&record.Program)
+		data, err = json.Marshal(record)
+		check(t, err)
+		c.write(recordPath(c), string(data), 0o600)
+	}
+	replaceCopy := func(c *computer, contents string) {
+		check(t, os.Remove(c.copied()))
+		c.write(c.copied(), contents, 0o755)
+	}
+
+	for _, stopped := range []struct {
+		name string
+		stop func(c *computer)
+	}{
+		{"before the rename", func(c *computer) {
+			stopBeforeRename(c, func(*state.Program) {})
+		}},
+		{"after the rename", func(c *computer) {
+			stopBeforeRename(c, func(*state.Program) {})
+			replaceCopy(c, update)
+		}},
+		{"because it can't save", func(c *computer) {
+			check(t, os.Mkdir(recordPath(c)+".new", 0o700))
+			if output, err := run(c, update); err == nil {
+				t.Errorf("setup couldn't save its record, but went on:\n%s", output)
+			}
+			check(t, os.Remove(recordPath(c)+".new"))
+		}},
+	} {
+		for followedBy, versions := range map[string][]string{"uninstall": nil, "next update": {next}, "retry and next update": {update, next}} {
+			t.Run(stopped.name+", then "+followedBy, func(t *testing.T) {
+				c := newComputer(t)
+				c.setup()
+				stopped.stop(c)
+				for _, version := range versions {
+					if output, err := run(c, version); err != nil {
+						t.Fatalf("setup: %v\n%s", err, output)
+					}
+				}
+				if output, err := c.run("uninstall", "--yes"); err != nil {
+					t.Fatalf("uninstall: %v\n%s", err, output)
+				}
+				if _, err := os.Stat(filepath.Dir(c.copied())); err == nil {
+					t.Error("uninstall left the copy")
+				}
+			})
+		}
+	}
+
+	for name, change := range map[string]func(*state.Program){
+		"the user's program, known": func(p *state.Program) { p.WasThere = true },
+		"the user's program, new":   func(p *state.Program) { *p = state.Program{Path: p.Path} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newComputer(t)
+			c.setup()
+			stopBeforeRename(c, change)
+			output, err := c.run("uninstall", "--yes", "--remove-changed")
+			if err != nil || !strings.Contains(output, c.copied()+" stays, because setup didn't create it") {
+				t.Errorf("uninstall: %v\n%s", err, output)
+			}
+			if left, _ := os.ReadFile(c.copied()); string(left) != string(contents) {
+				t.Error("uninstall removed the user's program")
+			}
+		})
+	}
+}
+
+// A named pipe in place of the new record shows what setup saves first.
+func TestRecordNamesBothPrograms(t *testing.T) {
+	contents, err := os.ReadFile(program)
+	check(t, err)
+	newer := string(contents) + "more" // More bytes at the end change only the hash.
+	c := newComputer(t)
+	c.setup()
+	update := filepath.Join(c.home, "update")
+	c.write(update, newer, 0o755)
+	pipe := filepath.Join(c.home, ".config", app.Name, "setup.json.new")
+	check(t, syscall.Mkfifo(pipe, 0o600))
+	saved := make(chan []byte, 1)
+	go func() {
+		data, _ := os.ReadFile(pipe)
+		saved <- data
+	}()
+	if output, err := c.command(update, "setup", "--yes").CombinedOutput(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, output)
+	}
+	select {
+	case data := <-saved:
+		var first state.Record
+		check(t, json.Unmarshal(data, &first))
+		if first.Program.Hash != state.Hash(contents) || first.NextProgram.Hash != state.Hash([]byte(newer)) {
+			t.Errorf("setup first saved %+v, then %+v", first.Program, first.NextProgram)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("setup didn't save its record")
+	}
+}
+
+// A program that setup finds in place of the copy is the user's, whoever made
+// the one before it.
+func TestReplacedCopyStays(t *testing.T) {
+	contents, err := os.ReadFile(program)
+	check(t, err)
+	newer := string(contents) + "more" // More bytes at the end change only the hash.
+	for _, isUsers := range []bool{true, false} {
+		c := newComputer(t)
+		if isUsers {
+			c.write(c.copied(), string(contents), 0o755)
+		}
+		c.setup()
+		check(t, os.Remove(c.copied()))
+		c.write(c.copied(), newer, 0o755)
+		update := filepath.Join(c.home, "update")
+		c.write(update, newer, 0o755)
+		for range 2 {
+			if output, err := c.command(update, "setup", "--yes").CombinedOutput(); err != nil {
+				t.Fatalf("setup: %v\n%s", err, output)
+			}
+		}
+		output, err := c.run("uninstall", "--yes", "--remove-changed")
+		if err != nil || !strings.Contains(output, c.copied()+" stays, because setup didn't create it") {
+			t.Errorf("uninstall: %v\n%s", err, output)
+		}
+		if left, _ := os.ReadFile(c.copied()); string(left) != newer {
+			t.Error("uninstall removed the user's program")
+		}
+	}
+}
+
+func TestLinkIsNoCopy(t *testing.T) {
+	c := newComputer(t)
+	contents, err := os.ReadFile(program)
+	check(t, err)
+	cached := filepath.Join(c.home, "cache/program")
+	c.write(cached, string(contents), 0o755)
+	check(t, os.MkdirAll(filepath.Dir(c.copied()), 0o755))
+	check(t, os.Symlink(cached, c.copied()))
+	c.refuses(c.copied(), "setup", "--yes", "--firefox", firefoxPath)
+
+	c.setup("--replace-changed")
+	if info, err := os.Lstat(c.copied()); err != nil || !info.Mode().IsRegular() {
+		t.Errorf("the copy is %v, %v", info, err)
+	}
+	check(t, os.Remove(c.copied()))
+	check(t, os.Symlink(cached, c.copied()))
+	output, err := c.run("uninstall", "--yes", "--remove-changed")
+	if err != nil || !strings.Contains(output, c.copied()+" stays, because setup didn't create it") {
+		t.Errorf("uninstall: %v\n%s", err, output)
+	}
+	if target, err := os.Readlink(c.copied()); err != nil || target != cached {
+		t.Errorf("the link leads to %q, %v", target, err)
+	}
+	if left, err := os.ReadFile(cached); err != nil || string(left) != string(contents) {
+		t.Errorf("the program behind the link was changed, %v", err)
+	}
+}
+
+func TestFoldersBehindLinks(t *testing.T) {
+	for _, linked := range []string{"", ".local", ".local/share/" + app.Name, ".config/" + app.Name, ".mozilla/firefox/main/" + app.Name} {
+		t.Run(linked, func(t *testing.T) {
+			c := newComputer(t)
+			link, target := filepath.Join(c.home, linked), filepath.Join(t.TempDir(), "target")
+			if linked == "" { // The home folder itself.
+				target = c.home
+				link = filepath.Join(t.TempDir(), "home")
+				c.home = link
+			} else {
+				check(t, os.Mkdir(target, 0o700))
+				check(t, os.MkdirAll(filepath.Dir(link), 0o755))
+			}
+			check(t, os.Symlink(target, link))
+			c.setup()
+			c.setup()
+			if broken := c.status().broken(); broken["Program"] != "" || broken["Autostart"] != "" || broken["Port"] != "" {
+				t.Errorf("not working: %v", broken)
+			}
+			if output, err := c.run("uninstall", "--yes"); err != nil {
+				t.Errorf("uninstall: %v\n%s", err, output)
+			}
+			if _, err := os.Stat(c.copied()); err == nil {
+				t.Error("uninstall left the copy")
+			}
+			if left, err := os.Readlink(link); err != nil || left != target {
+				t.Errorf("the link leads to %q, %v", left, err)
+			}
+		})
+	}
+}
+
+func TestDamagedCopy(t *testing.T) {
+	c := newComputer(t)
+	c.setup()
+	t.Cleanup(func() { os.Chmod(c.copied(), 0o755) })
+	damage := func(mode fs.FileMode, want string) {
+		check(t, os.Chmod(c.copied(), mode))
+		s := c.status()
+		if detail := s.broken()["Program"]; !strings.Contains(detail, want) {
+			t.Errorf("status says %q, want %q", detail, want)
+		}
+		for _, piece := range s.Pieces {
+			if strings.Contains(piece.Fix, "run: ") {
+				t.Errorf("%s: this can't be run: %q", piece.Name, piece.Fix)
+			}
+		}
+	}
+	if os.Geteuid() != 0 { // Root can read everything.
+		damage(0o000, "permission denied")
+		if output, err := c.run("uninstall", "--yes"); err == nil {
+			t.Fatalf("uninstall went on without reading the copy:\n%s", output)
+		}
+	}
+	damage(0o644, " isn't executable")
+	c.setup()
+	if detail := c.status().broken()["Program"]; detail != "" {
+		t.Errorf("after setup, status says %q", detail)
+	}
+}
+
+func TestCopyCannotBeWritten(t *testing.T) {
+	c := newComputer(t)
+	folder := filepath.Dir(c.copied())
+	setup := []string{"setup", "--yes", "--firefox", firefoxPath}
+	for _, shared := range []string{folder, filepath.Dir(folder)} {
+		check(t, os.MkdirAll(folder, 0o755))
+		check(t, os.Chmod(shared, 0o777))
+		c.refuses("other users can change "+shared, setup...)
+		check(t, os.Chmod(shared, 0o755))
+	}
+
+	// Whoever can write here could make the link lead somewhere else.
+	check(t, os.Remove(folder))
+	check(t, os.Symlink(t.TempDir(), folder))
+	check(t, os.Chmod(filepath.Dir(folder), 0o777))
+	c.refuses("other users can change "+filepath.Dir(folder), setup...)
+	check(t, os.Chmod(filepath.Dir(folder), 0o755))
+	check(t, os.Remove(folder))
+	c.setup()
+
+	// The settings move to another profile only after that.
+	if os.Geteuid() == 0 {
+		t.Skip("needs a user who can't write to the folder")
+	}
+	contents, err := os.ReadFile(program)
+	check(t, err)
+	update := filepath.Join(c.home, "update")
+	c.write(update, string(contents)+"more", 0o755) // More bytes at the end change only the hash.
+	check(t, os.Chmod(folder, 0o555))
+	t.Cleanup(func() { os.Chmod(folder, 0o755) })
+	other := c.addProfile("other")
+	before := c.files()
+	output, err := c.command(update, "setup", "--yes", "--profile", other).CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "permission denied") {
+		t.Errorf("setup: %v\n%s", err, output)
+	}
+	if !maps.Equal(before, c.files()) {
+		t.Error("setup changed something")
+	}
+}
+
+func TestUninstallWhileTheServiceRuns(t *testing.T) {
+	c := newComputer(t)
+	c.setup()
+	stop := func() { check(t, c.command(filepath.Join(c.bin, "systemctl"), "disable --now").Run()) }
+
+	// The service still runs, but the file that starts it is gone.
+	unit := filepath.Join(c.home, ".config/systemd/user", app.Name+".service")
+	contents, err := os.ReadFile(unit)
+	check(t, err)
+	check(t, os.Remove(unit))
+	c.refuses("the service is still running", "uninstall", "--yes")
+	c.write(unit, string(contents), 0o644)
+	stop()
+
+	// The user started another one.
+	start := func() func() {
+		service := c.command(c.copied(), "serve")
+		check(t, service.Start())
+		for tries := 0; strings.Contains(c.status().broken()["Port"], "not running"); tries++ {
+			if tries == 100 {
+				t.Fatal("the service doesn't start")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		return func() { service.Process.Kill(); service.Wait() }
+	}
+	kill := start()
+	if output, err := c.run("uninstall", "--yes"); err == nil || !strings.Contains(output, "the service is still running") {
+		t.Errorf("uninstall: %v\n%s", err, output)
+	}
+	kill()
+
+	// Without systemd, nothing is removed before the user stops it.
+	c.setup()
+	stop()
+	c.write(filepath.Join(c.bin, "systemctl"), "#!/bin/sh\nexit 1\n", 0o755)
+	kill = start()
+	c.refuses("the service is still running", "uninstall", "--yes")
+	kill()
+	if output, err := c.run("uninstall", "--yes"); err != nil || strings.Contains(output, "Something uses port") {
+		t.Errorf("uninstall: %v\n%s", err, output)
+	}
+
+	// Without its key, uninstall can't ask the service.
+	c.setup()
+	kill = start()
+	check(t, os.Remove(filepath.Join(c.profile, app.Name, "link-key")))
+	if output, err := c.run("uninstall", "--yes"); err != nil || !strings.Contains(output, "Something uses port") {
+		t.Errorf("uninstall: %v\n%s", err, output)
+	}
+	kill()
 }

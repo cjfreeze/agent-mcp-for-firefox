@@ -8,10 +8,11 @@ import (
 	"os/signal"
 	"syscall"
 
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/service"
-	"agent-mcp-for-firefox/internal/setup"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/service"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/setup"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 const usage = `%s
@@ -40,6 +41,9 @@ func main() {
 	if len(os.Args) < 2 || commands[os.Args[1]] == nil {
 		fmt.Fprintf(os.Stderr, usage, app.DisplayName, app.Name)
 		os.Exit(2)
+	}
+	if os.Args[1] != "setup" && os.Args[1] != "system-files" {
+		program.HandOver()
 	}
 	if err := commands[os.Args[1]](os.Args[2:]); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", app.Name, err)

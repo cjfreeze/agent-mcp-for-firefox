@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 )
 
 // The oldest Firefox the tests run on.

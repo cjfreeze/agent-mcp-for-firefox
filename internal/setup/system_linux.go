@@ -6,8 +6,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
-	"agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
 )
 
 const supported = true
@@ -15,6 +17,20 @@ const supported = true
 // configFolder is where every Firefox on the system looks for our files. It
 // survives updates, and also works for Snap, whose own folder is read-only.
 func configFolder(string) string { return "/etc/firefox" }
+
+// programPath is where the lasting copy of this program goes. It isn't
+// ~/.local/bin, because uv and pipx keep their own link of this name there.
+func programPath() (string, error) {
+	data := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(data) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		data = filepath.Join(home, ".local/share")
+	}
+	return filepath.Join(data, app.Name, app.Name), nil
+}
 
 // firefoxFolders lists where Firefox may be installed.
 func firefoxFolders() []string {
@@ -75,30 +91,41 @@ func isPrivate(path string) bool {
 	return err == nil && info.Mode().Perm()&0o077 == 0
 }
 
-func isElevated() bool { return os.Geteuid() == 0 && os.Getenv("SUDO_USER") != "" }
-
-// elevate runs this program again with administrator rights.
-func elevate(program string, args []string) error {
-	command := exec.Command("sudo", append([]string{program}, args...)...)
-	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := command.Run(); err != nil {
-		quoted := "sudo " + shellQuote(program)
-		for _, arg := range args {
-			quoted += " " + shellQuote(arg)
+// refuseShared refuses a folder in which other users could swap the program that
+// runs with administrator rights. Many systems give each user a group of their
+// own, so a folder that a group can write to is fine.
+func refuseShared(folder string) error {
+	real, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return err
+	}
+	for _, path := range []string{real, filepath.Dir(real), filepath.Dir(folder)} {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
 		}
-		return fmt.Errorf("this step needs administrator rights (%w). Run it yourself, then try again:\n\n  %s\n", err, quoted)
+		owner := int(info.Sys().(*syscall.Stat_t).Uid)
+		if owner != os.Geteuid() && owner != 0 || info.Mode().Perm()&0o002 != 0 {
+			return fmt.Errorf("other users can change %s, so the program can't go there. Correct its owner and permissions, or XDG_DATA_HOME", path)
+		}
 	}
 	return nil
 }
 
-func shellQuote(text string) string {
-	safe := func(r rune) bool {
-		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./=", r)
+func isElevated() bool { return os.Geteuid() == 0 && os.Getenv("SUDO_USER") != "" }
+
+// elevate runs the program at path with administrator rights.
+func elevate(path string, args []string) error {
+	command := exec.Command("sudo", append([]string{path}, args...)...)
+	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := command.Run(); err != nil {
+		quoted := "sudo " + program.Quote(path)
+		for _, arg := range args {
+			quoted += " " + program.Quote(arg)
+		}
+		return fmt.Errorf("this step needs administrator rights (%w). Run it yourself, then try again:\n\n  %s\n", err, quoted)
 	}
-	if strings.IndexFunc(text, func(r rune) bool { return !safe(r) }) < 0 {
-		return text
-	}
-	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
+	return nil
 }
 
 const unit = app.Name + ".service"

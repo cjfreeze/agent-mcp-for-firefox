@@ -55,7 +55,7 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if settings.unreadable {
-		refuse(w, unreadable, http.StatusServiceUnavailable)
+		refuse(w, unreadable(), http.StatusServiceUnavailable)
 		return
 	}
 	if settings.TokenRequired && !validToken(r.Header.Get("Authorization"), settings.Token) {

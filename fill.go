@@ -13,11 +13,11 @@ import (
 
 	"golang.org/x/term"
 
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/config"
-	"agent-mcp-for-firefox/internal/link"
-	"agent-mcp-for-firefox/internal/service"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/config"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/link"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/service"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 const fillUsage = `Usage: %s fill --tab TAB --field REF
@@ -37,7 +37,7 @@ func fill(args []string) error {
 	field := flags.String("field", "", "")
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Printf(fillUsage, app.Name)
+		fmt.Printf(fillUsage, program.Command())
 		return nil
 	}
 	if err != nil || flags.NArg() > 0 || *tab == "" || *field == "" {

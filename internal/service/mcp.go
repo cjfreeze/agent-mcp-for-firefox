@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"agent-mcp-for-firefox/firefox"
-	"agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 )
 
 // Two generations of MCP are served. The current one carries its version in

@@ -16,10 +16,11 @@ import (
 	"syscall"
 	"time"
 
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/config"
-	"agent-mcp-for-firefox/internal/link"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/config"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/link"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 const (
@@ -38,7 +39,9 @@ type access struct {
 	unreadable bool
 }
 
-const unreadable = "The settings or the token can't be read, so everything is refused. Run: " + app.Name + " status"
+func unreadable() string {
+	return "The settings or the token can't be read, so everything is refused. Run: " + program.Command() + " status"
+}
 
 // EndpointState tells the user where the service listens and what is wrong.
 type EndpointState struct {
@@ -140,7 +143,7 @@ func (s *Service) move(wanted netip.AddrPort) error {
 	err := s.listen(wanted)
 	if err != nil && (old.Addr().IsLoopback() || old.Addr() == wanted.Addr()) && s.listen(old) == nil {
 		if old.Port() == wanted.Port() { // The old one is in the way of trying again.
-			return fmt.Errorf("%w Still using %s. Once the port is free, run: %s setup", err, old, app.Name)
+			return fmt.Errorf("%w Still using %s. Once the port is free, run: %s setup", err, old, program.Command())
 		}
 		return fmt.Errorf("%w Still using %s.", err, old)
 	}
@@ -270,7 +273,7 @@ func (s *Service) serveCommand(conn *link.Conn) {
 	case "fill":
 		settings := s.settings.Load()
 		if settings.unreadable {
-			conn.Write(failure(unreadable), link.MaxFromFirefox)
+			conn.Write(failure(unreadable()), link.MaxFromFirefox)
 			return
 		}
 		admitted := func() bool { return s.settings.Load() == settings }

@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"agent-mcp-for-firefox/firefox"
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 const (
@@ -110,7 +110,8 @@ type browser struct {
 func start(t *testing.T, settings string) *browser {
 	t.Helper()
 	profile := t.TempDir()
-	b := &browser{T: t, profile: profile, token: token, dir: state.InProfile(profile), port: freePort(t), linkPort: freePort(t)}
+	port, linkPort := freePorts(t)
+	b := &browser{T: t, profile: profile, token: token, dir: state.InProfile(profile), port: port, linkPort: linkPort}
 	check(t, os.Mkdir(string(b.dir), 0o700))
 	b.write(b.dir.Token(), token)
 	b.write(b.dir.LinkKey(), linkKey)
@@ -127,14 +128,14 @@ func start(t *testing.T, settings string) *browser {
 	check(t, service.Start())
 	t.Cleanup(func() { service.Process.Kill(); service.Wait() })
 
-	b.startFirefox()
-	b.waitUntilConnected()
 	t.Cleanup(func() {
 		b.stopFirefox()
 		if t.Failed() {
 			t.Logf("output:\n%s", b.output.String())
 		}
 	})
+	b.startFirefox()
+	b.waitUntilConnected()
 	return b
 }
 
@@ -181,7 +182,12 @@ func (b *browser) waitUntilConnected() {
 }
 
 func (b *browser) stopFirefox() {
-	b.user.conn.Close()
+	if b.firefox.Process == nil {
+		return
+	}
+	if b.user != nil {
+		b.user.conn.Close()
+	}
 	syscall.Kill(-b.firefox.Process.Pid, syscall.SIGKILL)
 	b.firefox.Wait()
 	os.Remove(filepath.Join(b.profile, "MarionetteActivePort"))
@@ -313,6 +319,16 @@ func check(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// freePorts returns two ports that differ. The system may offer the same one twice.
+func freePorts(t *testing.T) (int, int) {
+	first := freePort(t)
+	for {
+		if second := freePort(t); second != first {
+			return first, second
+		}
 	}
 }
 

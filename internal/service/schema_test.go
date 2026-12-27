@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"agent-mcp-for-firefox/firefox"
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
 )
 
 func TestArguments(t *testing.T) {

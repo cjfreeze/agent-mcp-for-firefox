@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 const token = "0123456789abcdef0123456789abcdef"

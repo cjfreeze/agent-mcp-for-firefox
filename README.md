@@ -69,6 +69,8 @@ You need Linux and Firefox 153 or newer. Windows and macOS are not supported yet
 
    Setup lets you choose a Firefox and a profile, and lists what it will write before it starts. Copying the script to `/etc/firefox` needs administrator rights; nothing else does. Every Firefox on the computer reads that folder, and each loads only one AutoConfig script. If setup finds a Firefox that already has one, it stops and changes nothing.
 
+   Setup also puts a copy of the program in `~/.local/share/agent-mcp-for-firefox`, or in the same folder of `XDG_DATA_HOME` if that is set. Everything uses that copy from then on.
+
    A small service starts when you log in. If your system has no systemd for users, start it yourself with `agent-mcp-for-firefox serve` and keep it running.
 
 3. Restart Firefox.
@@ -142,10 +144,10 @@ If you choose less than **Full** for a tab the agent opened, that tab becomes yo
 
 **Saved in Firefox.** The agent names a login, and Firefox fills it, only on the exact origin it was saved for. Your agent can fill your saved card without ever seeing the number: Firefox fills it, and the agent gets only the brand and the last four digits. The exceptions are the site itself, scripts if you turn them on, and a screenshot of a field that shows its content. If you use a Primary Password, enter it yourself first.
 
-**Kept elsewhere.** The `fill` command reads a value from a pipe and types it into a field that the agent has found:
+**Kept elsewhere.** The `fill` command reads a value from a pipe and types it into a field that the agent has found. Setup prints the command with the program's full path, which is normally this one:
 
 ```sh
-printf %s "$SITE_PASSWORD" | agent-mcp-for-firefox fill --tab TAB --field REF
+printf %s "$SITE_PASSWORD" | ~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox fill --tab TAB --field REF
 ```
 
 Without a pipe it asks for the value and hides your typing. The value never passes through MCP. The agent can run this command itself without the value appearing in the conversation, but an agent with a shell could also print the variable.
@@ -168,12 +170,12 @@ agent-mcp-for-firefox status --json           # exit code 0 when everything work
 agent-mcp-for-firefox uninstall --yes         # add --remove-changed to remove edited settings too
 ```
 
-Setup uses `sudo` for one step. If that fails, it prints the command for the user to run. Then ask the user to restart Firefox. The settings are the user's: don't edit them to give yourself more access.
+Setup uses `sudo` for one step. If that fails, it prints the command for the user to run; run setup again after that. Then ask the user to restart Firefox. The settings are the user's: don't edit them to give yourself more access.
 
 ## Limits
 
 - **A Firefox update could break this at any time.** It relies on AutoConfig scripts running with full rights, and on parts of Firefox that Mozilla doesn't promise to keep.
-- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. Snap and builds made by Linux distributions are not tested. Flatpak is not supported.
+- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. Linux on arm64, Snap and builds made by Linux distributions are not tested. Flatpak is not supported.
 - The settings are only as safe as your user account. A program that runs as you, including an agent with a shell, can edit the file.
 - It works in one profile of one Firefox, and all agents share the same tabs and settings.
 - The agent can't see or open private windows, Firefox's own pages or `file:` addresses. It can read local files only by uploading them, if you turn that on.

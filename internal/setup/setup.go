@@ -20,12 +20,13 @@ import (
 	"strings"
 	"time"
 
-	"agent-mcp-for-firefox/firefox"
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/config"
-	"agent-mcp-for-firefox/internal/link"
-	"agent-mcp-for-firefox/internal/service"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/config"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/link"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/service"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 //go:embed config.txt
@@ -58,6 +59,12 @@ func Setup(args []string) error {
 	if err != nil && !errors.Is(err, state.ErrNotSetUp) {
 		return err
 	}
+	if program.IsOlder(app.Version, old.Program.Version) {
+		if *yes {
+			return fmt.Errorf("version %s is installed, and this is version %s. If you used npx or uvx, add @latest to the name. To go back to the older version, run setup without --yes", old.Program.Version, app.Version)
+		}
+		fmt.Printf("Version %s is installed. This replaces it with the older version %s.\n\n", old.Program.Version, app.Version)
+	}
 	chosen, err := chooseFirefox(*firefoxOption, old.Firefox)
 	if err != nil {
 		return err
@@ -72,6 +79,11 @@ func Setup(args []string) error {
 
 	record := old
 	record.Profile, record.Firefox = profile.folder, chosen.folder
+	if record.Program.Path == "" {
+		if record.Program.Path, err = programPath(); err != nil {
+			return err
+		}
+	}
 	isMoving := old.Profile != "" && old.Profile != record.Profile
 	if isMoving && !isFree(string(record.Dir())) {
 		return fmt.Errorf("%s exists already. Move it away first. Nothing was changed", record.Dir())
@@ -100,13 +112,17 @@ func Setup(args []string) error {
 		}
 	}
 
+	if isMoving { // Until the settings have moved, the record names their old place.
+		record.Profile = old.Profile
+	}
+	if err := installProgram(&record); err != nil {
+		return err
+	}
 	if isMoving {
+		record.Profile = profile.folder
 		if err := moveOwnFiles(record, old.Profile); err != nil {
 			return err
 		}
-	}
-	if err := record.Save(); err != nil {
-		return err
 	}
 	if err := writeOwnFiles(&record); err != nil {
 		return err
@@ -127,8 +143,10 @@ func Setup(args []string) error {
 	if settings.TokenRequired {
 		fmt.Printf("The token is %s\n", settings.Token)
 	}
+	command := program.Quote(record.Program.Path)
+	fmt.Printf("\nTo fill a secret into a page without showing it to the agent:\n\n  printf %%s \"$SITE_PASSWORD\" | %s fill --tab TAB --field REF\n", command)
 	if changed || !isLoaded(record.Dir()) {
-		fmt.Println("\nRestart Firefox to finish. Then check with: " + app.Name + " status")
+		fmt.Printf("\nRestart Firefox to finish. Then check with: %s status\n", command)
 	}
 	return nil
 }
@@ -209,6 +227,7 @@ func explain(record state.Record) error {
 `, filepath.Join(folder, autoConfigFile), filepath.Join(folder, app.Name+".cfg"),
 			filepath.Join(folder, app.Name)+string(filepath.Separator), len(firefox.Files())-2)
 	}
+	fmt.Printf("  %s\n      A copy of this program, which everything uses from then on.\n", record.Program.Path)
 	fmt.Printf("  %s\n      Your settings, the token, a private key and a log. Existing ones are kept.\n",
 		string(record.Dir())+string(filepath.Separator))
 	if hasAutostart() {
@@ -230,19 +249,20 @@ func filesInTheWay(record state.Record) ([]string, error) {
 	for i, name := range paths {
 		paths[i] = filepath.Join(folder, name)
 	}
+	if isInTheWay, err := isProgramInTheWay(record); err != nil {
+		return nil, err
+	} else if isInTheWay {
+		paths = append(paths, record.Program.Path)
+	}
 	if !hasAutostart() {
 		return paths, nil
-	}
-	program, err := os.Executable()
-	if err != nil {
-		return nil, err
 	}
 	path, err := autostartPath()
 	if err != nil {
 		return nil, err
 	}
 	contents, err := os.ReadFile(path)
-	if err == nil && hash(contents) != record.Autostart && !bytes.Equal(contents, autostartFile(program)) {
+	if err == nil && state.Hash(contents) != record.Autostart && !bytes.Equal(contents, autostartFile(record.Program.Path)) {
 		paths = append(paths, path)
 	}
 	return paths, nil
@@ -283,7 +303,7 @@ func writeOwnFiles(record *state.Record) error {
 		record.ProfileFiles = map[string]string{}
 	}
 	write := func(path string, contents []byte) error {
-		record.ProfileFiles[filepath.Base(path)] = hash(contents)
+		record.ProfileFiles[filepath.Base(path)] = state.Hash(contents)
 		if err := record.Save(); err != nil {
 			return err
 		}
@@ -346,7 +366,7 @@ func writeFirefoxFiles(record *state.Record) (bool, error) {
 	written := map[string]string{}
 	for name, contents := range files {
 		if _, isRecorded := record.Files[name]; isRecorded || slices.Contains(missing, name) {
-			written[name] = hash(contents)
+			written[name] = state.Hash(contents)
 		}
 	}
 	planned := maps.Clone(written)
@@ -355,7 +375,7 @@ func writeFirefoxFiles(record *state.Record) (bool, error) {
 	if err := record.Save(); err != nil {
 		return false, err
 	}
-	if err := changeFiles(folder, true, stale); err != nil {
+	if err := changeFiles(record.Program.Path, folder, true, stale); err != nil {
 		return false, err
 	}
 	if problems := problemsIn(folder); len(problems) > 0 {
@@ -369,12 +389,8 @@ func writeFirefoxFiles(record *state.Record) (bool, error) {
 // start it. A file that already does this is not recorded as setup's own.
 func runService(record *state.Record) error {
 	if !hasAutostart() {
-		fmt.Printf("\nThis system has no systemd for users, so the service can't start by itself. Start it with: %s serve\n", app.Name)
+		fmt.Printf("\nThis system has no systemd for users, so the service can't start by itself. If it runs already, stop it. Then start it with: %s serve\n", program.Quote(record.Program.Path))
 		return nil
-	}
-	program, err := os.Executable()
-	if err != nil {
-		return err
 	}
 	path, err := autostartPath()
 	if err != nil {
@@ -383,9 +399,9 @@ func runService(record *state.Record) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	contents := autostartFile(program)
+	contents := autostartFile(record.Program.Path)
 	if existing, _ := os.ReadFile(path); !bytes.Equal(existing, contents) {
-		record.Autostart = hash(contents)
+		record.Autostart = state.Hash(contents)
 		if err := record.Save(); err != nil {
 			return err
 		}

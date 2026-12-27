@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 type Endpoint struct {

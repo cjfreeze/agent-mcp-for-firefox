@@ -2,8 +2,6 @@ package setup
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,17 +13,12 @@ import (
 	"slices"
 	"strings"
 
-	"agent-mcp-for-firefox/firefox"
-	"agent-mcp-for-firefox/internal/app"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 const autoConfigFile = "defaults/pref/" + app.Name + ".js"
-
-func hash(contents []byte) string {
-	sum := sha256.Sum256(contents)
-	return hex.EncodeToString(sum[:])
-}
 
 // differentFiles names the files of this version that are missing or different.
 func differentFiles(folder string) []string {
@@ -72,7 +65,7 @@ func compare(folder string, names []string, recorded map[string]string, files ma
 		}
 		sum, isRecorded := recorded[name]
 		current, isCurrent := files[name]
-		if err == nil && (isRecorded && (sum == "" || sum == hash(contents)) || isCurrent && bytes.Equal(contents, current)) {
+		if err == nil && (isRecorded && (sum == "" || sum == state.Hash(contents)) || isCurrent && bytes.Equal(contents, current)) {
 			unchanged = append(unchanged, name)
 		} else {
 			changed = append(changed, name)
@@ -93,14 +86,10 @@ func foldersOf(files map[string][]byte) []string {
 }
 
 // changeFiles writes all of this version's files if write is set, and removes
-// the named ones. It asks for administrator rights only if it has to.
-func changeFiles(folder string, write bool, remove []string) error {
+// the named ones. If that needs administrator rights, it runs program with them.
+func changeFiles(program, folder string, write bool, remove []string) error {
 	err := changeFilesHere(folder, write, remove)
 	if !errors.Is(err, fs.ErrPermission) {
-		return err
-	}
-	program, err := os.Executable()
-	if err != nil {
 		return err
 	}
 	return elevate(program, append([]string{"system-files", "--folder", folder, fmt.Sprintf("--write=%t", write)}, remove...))

@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"agent-mcp-for-firefox/internal/config"
-	"agent-mcp-for-firefox/internal/state"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/config"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
 func TestDefaultConfig(t *testing.T) {

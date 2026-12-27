@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"agent-mcp-for-firefox/firefox"
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
 )
 
 // schema is the part of JSON Schema that tools.json uses.

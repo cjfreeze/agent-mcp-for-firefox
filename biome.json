@@ -1,6 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
-  "files": { "includes": ["firefox/**", "!**/*.svg", "*.json"] },
+  "files": { "includes": ["firefox/**", "release/**", "!**/*.svg", "*.json"] },
   "formatter": { "indentStyle": "space", "lineWidth": 120 },
   "linter": { "rules": { "preset": "recommended", "performance": { "useDomNodeTextContent": "off" } } },
   "javascript": {

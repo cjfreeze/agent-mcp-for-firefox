@@ -10,7 +10,4 @@ func TestQuoting(t *testing.T) {
 	if want := `ExecStart="/a b/100%%/$x/\"q\"\\p" serve`; !strings.Contains(unit, want+"\n") {
 		t.Errorf("want %s in\n%s", want, unit)
 	}
-	if got := shellQuote("/a b/it's"); got != `'/a b/it'\''s'` {
-		t.Errorf("got %s", got)
-	}
 }

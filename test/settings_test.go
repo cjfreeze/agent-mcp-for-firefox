@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"agent-mcp-for-firefox/internal/app"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 )
 
 const panel = `document.getElementById("agent-access-panel")`
