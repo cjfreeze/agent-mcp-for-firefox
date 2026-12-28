@@ -174,8 +174,10 @@ func TestOffWorksWhenThePreferenceCannotBeSaved(t *testing.T) {
 	s := startSites(t)
 	b := start(t, allowAll)
 	preferences := b.preferences()
-	check(t, os.Remove(preferences))
-	check(t, os.MkdirAll(filepath.Join(preferences, "in the way"), 0o700))
+	b.eventually("the folder in the way", func() bool {
+		os.Remove(preferences) // Firefox may write it again at any time.
+		return os.MkdirAll(filepath.Join(preferences, "in the way"), 0o700) == nil
+	})
 	blocker := b.dir.Config() + ".new"
 	check(t, os.Mkdir(blocker, 0o700))
 	call := b.running(s)
@@ -285,10 +287,11 @@ func TestSettingsPage(t *testing.T) {
 	b.eventually("the rule", func() bool { return b.js(`return `+page+`.querySelectorAll("#sites fieldset").length`) == "1" })
 	set("#sites [data-setting=access]", "never")
 	b.stopped(call, "never allow one.test")
-	set("#sites [data-setting=upload_folder]", "/tmp")
+	folder := t.TempDir()
+	set("#sites [data-setting=upload_folder]", folder)
 	set("#sites [data-setting=run_scripts]", "on")
 	b.eventually("the rest of the rule", func() bool {
-		return strings.Contains(b.read(b.dir.Config()), "[one.test]\naccess = never\nupload_folder = /tmp\nrun_scripts = on")
+		return strings.Contains(b.read(b.dir.Config()), "[one.test]\naccess = never\nupload_folder = "+folder+"\nrun_scripts = on")
 	})
 	b.js(page + `.location.reload()`)
 	b.eventually("the rule to show its other settings", func() bool {

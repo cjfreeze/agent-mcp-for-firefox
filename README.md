@@ -66,7 +66,7 @@ You need Linux, Windows or macOS, and Firefox 153 or newer from Mozilla. Ubuntu'
    sha256sum --check --ignore-missing SHA256SUMS && tar -xzf "$name.tar.gz" && "$name/agent-mcp-for-firefox" setup
    ```
 
-   This is for x86-64. For arm64, write `linux-arm64` in the first line; that program is not tested.
+   This is for x86-64. For arm64, write `linux-arm64` in the first line.
 
    **macOS** 13 or newer, in Terminal:
 
@@ -217,7 +217,7 @@ One step of setup may need `sudo`, the Windows administrator prompt, or a switch
 ## Limits
 
 - **A Firefox update could break this at any time.** It relies on AutoConfig scripts running with full rights, and on parts of Firefox that Mozilla doesn't promise to keep.
-- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. Linux on arm64 and builds made by Linux distributions are not tested. Flatpak and the Microsoft Store app are not supported.
+- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. On Linux arm64, only with Release. Builds made by Linux distributions are not tested. Flatpak and the Microsoft Store app are not supported.
 - Ubuntu's Snap has only had a short test: setup, opening and reading a page, and uninstall. Uploads may not work there, because the Snap limits which folders Firefox can read.
 - The settings are only as safe as your user account. A program that runs as you, including an agent with a shell, can edit the file.
 - It works in one profile of one Firefox, and all agents share the same tabs and settings.

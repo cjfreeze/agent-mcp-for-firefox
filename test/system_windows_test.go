@@ -150,13 +150,13 @@ func TestCopyThatIsRunning(t *testing.T) {
 
 	// Bytes at the end change the hash, and nothing else.
 	changed := string(contents) + "more"
-	c.write(cached, changed, 0o755)
+	c.soon(func() error { return os.WriteFile(cached, []byte(changed), 0o755) })
 	runCached("setup", "--yes")
 	c.kept(c.copied(), changed)
 	if second := c.serviceProcess(); second == "" || second == first {
 		t.Errorf("setup didn't restart the service: %q, then %q", first, second)
 	}
-	check(t, os.Remove(cached))
+	c.soon(func() error { return os.Remove(cached) })
 
 	// This program runs the copy, and ends with its exit code.
 	if detail := c.status().detail("Program"); detail != app.Version+", "+c.copied() {
@@ -168,6 +168,20 @@ func TestCopyThatIsRunning(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(c.copied())); err == nil {
 		t.Error("uninstall left the copy")
 	}
+}
+
+// soon repeats what fails as long as a virus scanner reads the program that just ended.
+func (c *computer) soon(do func() error) {
+	c.Helper()
+	err := do()
+	for range 100 {
+		if err == nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+		err = do()
+	}
+	c.Fatal(err)
 }
 
 // serviceProcess returns the id of the running service, or "".
