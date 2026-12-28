@@ -215,9 +215,14 @@ func (b *browser) write(path, text string) {
 	check(b, os.WriteFile(path, []byte(text), 0o600))
 }
 
+// read tries again for a moment, because Windows can refuse to open a file while Firefox replaces it.
 func (b *browser) read(path string) string {
 	b.Helper()
 	text, err := os.ReadFile(path)
+	for attempt := 1; err != nil && attempt < 10; attempt++ {
+		time.Sleep(20 * time.Millisecond)
+		text, err = os.ReadFile(path)
+	}
 	check(b, err)
 	return string(text)
 }

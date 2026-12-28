@@ -566,6 +566,7 @@ const watchFrames = tabsModule + `
 	const add = "{ const { document } = content; for (let i = 0; i < 20; i++) document.body.appendChild(document.createElement('iframe')).src = '" + address + "'; }";
 	messageManager.loadFrameScript("data:," + encodeURIComponent(add), false);
 	const during = new Set();
+	const stopped = new Set();
 	const settled = new Set();
 	for (let end = Date.now() + 20000; Date.now() < end; await new Promise((resolve) => Services.tm.dispatchToMainThread(resolve))) {
 		for (const context of page.children) {
@@ -573,7 +574,9 @@ const watchFrames = tabsModule + `
 			if (!frame) {
 				continue;
 			}
-			if (how === "stop" && !siteOf(frame)) {
+			// Once is enough. Repeating it in every round buries a slow page process in messages.
+			if (how === "stop" && !siteOf(frame) && !stopped.has(context)) {
+				stopped.add(context);
 				context.stop(Ci.nsIWebNavigation.STOP_ALL);
 			}
 			// A refused load is an empty document for a moment, before its error page.
@@ -613,7 +616,7 @@ func TestNotesWhileFramesLoad(t *testing.T) {
 			// A frame is empty and readable until its load starts.
 			during := slices.DeleteFunc(got.During, func(note string) bool { return test.how == "stop" && note == "none" })
 			if want := []string{test.settled}; got.Count != 20 || !slices.Equal(got.Settled, want) || !slices.Equal(during, want) {
-				t.Errorf("%d of 20 frames settled, had the notes %q and ended with %q, want %q", got.Count, got.During, got.Settled, want)
+				t.Errorf("%d of 20 frames settled, had the notes %q and ended with %q, want %q", got.Count, during, got.Settled, want)
 			}
 			if test.how == "stop" {
 				var wait struct {
