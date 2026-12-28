@@ -308,7 +308,6 @@ func TestCardNeedsSignIn(t *testing.T) {
 	b.keepsSecrets()
 }
 
-// If a copy of a short value were hidden, an agent could try values until one is.
 func TestEachCardNeedsItsOwnSignIn(t *testing.T) {
 	s := startSites(t)
 	b := start(t, secretsOn)
@@ -345,6 +344,7 @@ func TestEachCardNeedsItsOwnSignIn(t *testing.T) {
 	b.keepsSecrets()
 }
 
+// If a copy of a short value were hidden, an agent could try values until one is.
 func TestShortFilledValuesCannotBeGuessed(t *testing.T) {
 	s := startSites(t)
 	b := start(t, secretsOn)

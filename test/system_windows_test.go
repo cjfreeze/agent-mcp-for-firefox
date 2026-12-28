@@ -94,6 +94,9 @@ func TestUploadFromProfileOnShare(t *testing.T) {
 	folder := t.TempDir()
 	share := `\\localhost\` + strings.Replace(folder, ":", "$", 1)
 	if _, err := os.Stat(share); err != nil {
+		if os.Getenv("GITHUB_ACTIONS") != "" {
+			t.Fatal(err) // It works there, so a skip would hide a problem.
+		}
 		t.Skipf("this account can't open its own drive as a share: %v", err)
 	}
 	drive := "Z:"
