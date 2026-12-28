@@ -21,8 +21,22 @@ type installation struct{ folder, version string }
 
 func (i installation) String() string { return fmt.Sprintf("Firefox %s in %s", i.version, i.folder) }
 
+const useMozillas = "which is not supported. Mozilla's own packages work: https://www.mozilla.org/firefox/"
+
+// unusable maps part of a folder's path to why Firefox can't get our files there.
+var unusable = map[string]string{
+	"/flatpak/":          "a Flatpak, " + useMozillas,
+	"/WindowsApps/":      "a Microsoft Store app, " + useMozillas,
+	"/AppTranslocation/": "a temporary copy that macOS made. Move Firefox to the Applications folder and start it from there",
+}
+
 // openFirefox checks that a folder holds a Firefox this program works with.
 func openFirefox(folder string) (installation, error) {
+	for part, reason := range unusable {
+		if strings.Contains(filepath.ToSlash(folder), part) {
+			return installation{}, fmt.Errorf("the Firefox in %s is %s", folder, reason)
+		}
+	}
 	info := readINI(filepath.Join(folder, "application.ini"))["App"]
 	found := installation{folder, info["Version"]}
 	if info["Name"] != "Firefox" {
@@ -31,10 +45,6 @@ func openFirefox(folder string) (installation, error) {
 	major, _, _ := strings.Cut(found.version, ".")
 	if number, _ := strconv.Atoi(major); number < oldestVersion {
 		return found, fmt.Errorf("%v is too old. Version %d or newer is needed", found, oldestVersion)
-	}
-	if strings.Contains(folder, "/flatpak/") {
-		return found, fmt.Errorf("%v is a Flatpak, which is not supported yet. "+
-			"Mozilla's own packages work: https://www.mozilla.org/firefox/", found)
 	}
 	return found, nil
 }

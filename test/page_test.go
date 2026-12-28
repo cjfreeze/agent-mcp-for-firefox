@@ -222,7 +222,7 @@ func TestClickLimits(t *testing.T) {
 	}
 
 	p.does("click", args{"element": p.ref(`link "Go on"`), "button": "right"})
-	p.does("click", args{"element": p.ref(`link "Go on"`), "modifiers": []string{"ctrl"}})
+	p.does("click", args{"element": p.ref(`link "Go on"`), "modifiers": []string{accelerator}})
 	if menu := b.js(`return document.getElementById("contentAreaContextMenu").state + gBrowser.tabs.length`); menu != "closed2" {
 		t.Errorf("Firefox reacted to the click: %s", menu)
 	}

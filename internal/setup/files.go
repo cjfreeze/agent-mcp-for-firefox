@@ -89,11 +89,17 @@ func foldersOf(files map[string][]byte) []string {
 // the named ones. If that needs administrator rights, it runs program with them.
 func changeFiles(program, folder string, write bool, remove []string) error {
 	err := changeFilesHere(folder, write, remove)
-	if !errors.Is(err, fs.ErrPermission) {
-		return err
+	if errors.Is(err, fs.ErrPermission) && !isBlocked(err) {
+		err = elevate(program, append([]string{"system-files", "--folder", folder, fmt.Sprintf("--write=%t", write)}, remove...))
 	}
-	return elevate(program, append([]string{"system-files", "--folder", folder, fmt.Sprintf("--write=%t", write)}, remove...))
+	if isBlocked(err) {
+		return unblock()
+	}
+	return err
 }
+
+// exitBlocked is how SystemFiles says that administrator rights weren't enough.
+const exitBlocked = 3
 
 // SystemFiles is the only command that runs with administrator rights. It can
 // change nothing but this program's own files.
@@ -102,7 +108,11 @@ func SystemFiles(args []string) error {
 	folder := flags.String("folder", "", "Firefox's configuration `folder`")
 	write := flags.Bool("write", false, "write this version's files")
 	flags.Parse(args)
-	return changeFilesHere(*folder, *write, flags.Args())
+	err := changeFilesHere(*folder, *write, flags.Args())
+	if isBlocked(err) {
+		os.Exit(exitBlocked)
+	}
+	return err
 }
 
 func changeFilesHere(folder string, write bool, remove []string) error {
@@ -163,7 +173,7 @@ func changeFilesHere(folder string, write bool, remove []string) error {
 
 func isOurs(name string) bool {
 	return name == app.Name+".cfg" || name == autoConfigFile ||
-		strings.HasPrefix(name, app.Name+"/") && path.Clean(name) == name
+		strings.HasPrefix(name, app.Name+"/") && path.Clean(name) == name && !strings.Contains(name, `\`)
 }
 
 // makeFolder creates a folder that every user can read, whatever the umask.

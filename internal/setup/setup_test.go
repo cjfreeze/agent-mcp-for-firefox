@@ -36,7 +36,7 @@ func TestSystemFilesAreOnlyOurs(t *testing.T) {
 	if err := os.WriteFile(other, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"other.js", "../other.js", "/etc/hosts", "agent-mcp-for-firefox/../other.js", "defaults/pref/other.js"} {
+	for _, name := range []string{"other.js", "../other.js", "/etc/hosts", "agent-mcp-for-firefox/../other.js", "defaults/pref/other.js", `agent-mcp-for-firefox/..\..\other.js`} {
 		if err := SystemFiles([]string{"--folder", folder, name}); err == nil {
 			t.Errorf("%s was accepted", name)
 		}

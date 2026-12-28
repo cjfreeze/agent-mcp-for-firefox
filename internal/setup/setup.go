@@ -47,10 +47,8 @@ func Setup(args []string) error {
 	switch {
 	case flags.NArg() > 0:
 		return fmt.Errorf("setup doesn't know what %q means. See: %s setup -h", flags.Arg(0), app.Name)
-	case !supported:
-		return errors.New("this system is not supported yet")
-	case isElevated():
-		return errors.New("run setup as yourself, not with sudo. It asks for administrator rights when it needs them")
+	case program.IsElevated():
+		return errors.New("run setup as yourself, not as administrator. It asks for administrator rights when it needs them")
 	case !*yes && !canAsk():
 		return errors.New("there is no terminal to ask questions in. Add --yes to go ahead without them")
 	}
@@ -143,8 +141,8 @@ func Setup(args []string) error {
 	if settings.TokenRequired {
 		fmt.Printf("The token is %s\n", settings.Token)
 	}
-	command := program.Quote(record.Program.Path)
-	fmt.Printf("\nTo fill a secret into a page without showing it to the agent:\n\n  printf %%s \"$SITE_PASSWORD\" | %s fill --tab TAB --field REF\n", command)
+	command := program.Invoke(record.Program.Path)
+	fmt.Printf("\nTo fill a secret into a page without showing it to the agent:\n\n  %s | %s fill --tab TAB --field REF\n", printSecret, command)
 	if changed || !isLoaded(record.Dir()) {
 		fmt.Printf("\nRestart Firefox to finish. Then check with: %s status\n", command)
 	}
@@ -157,6 +155,7 @@ func chooseFirefox(option, recorded string) (installation, error) {
 		if err != nil {
 			return installation{}, err
 		}
+		folder = firefoxFolder(folder)
 		if info, err := os.Stat(folder); err == nil && !info.IsDir() {
 			folder = filepath.Dir(folder)
 		}
@@ -208,7 +207,7 @@ func sameFolder(a, b string) bool {
 	return err == nil && os.SameFile(one, other)
 }
 
-// explain says what setup writes, and why it needs administrator rights.
+// explain says what setup writes, and why it needs the rights for it.
 func explain(record state.Record) error {
 	recordPath, err := state.RecordPath()
 	if err != nil {
@@ -221,11 +220,11 @@ func explain(record state.Record) error {
   %s
   %s (%d files)
       The script that Firefox runs. Firefox loads such scripts only from its own
-      folders, so this step needs administrator rights. It reaches every user
+      folders, so this step needs %s. It reaches every user
       and every Firefox that reads this folder. Each loads only one such script.
       Ours does nothing outside the profile above.
 `, filepath.Join(folder, autoConfigFile), filepath.Join(folder, app.Name+".cfg"),
-			filepath.Join(folder, app.Name)+string(filepath.Separator), len(firefox.Files())-2)
+			filepath.Join(folder, app.Name)+string(filepath.Separator), len(firefox.Files())-2, needed)
 	}
 	fmt.Printf("  %s\n      A copy of this program, which everything uses from then on.\n", record.Program.Path)
 	fmt.Printf("  %s\n      Your settings, the token, a private key and a log. Existing ones are kept.\n",
@@ -261,8 +260,8 @@ func filesInTheWay(record state.Record) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	contents, err := os.ReadFile(path)
-	if err == nil && state.Hash(contents) != record.Autostart && !bytes.Equal(contents, autostartFile(record.Program.Path)) {
+	contents, err := readAutostart(path)
+	if err == nil && state.Hash(contents) != record.Autostart && !bytes.Equal(contents, autostartEntry(record.Program.Path)) {
 		paths = append(paths, path)
 	}
 	return paths, nil
@@ -389,27 +388,24 @@ func writeFirefoxFiles(record *state.Record) (bool, error) {
 // start it. A file that already does this is not recorded as setup's own.
 func runService(record *state.Record) error {
 	if !hasAutostart() {
-		fmt.Printf("\nThis system has no systemd for users, so the service can't start by itself. If it runs already, stop it. Then start it with: %s serve\n", program.Quote(record.Program.Path))
+		fmt.Printf("\nThis system has no systemd for users, so the service can't start by itself. If it runs already, stop it. Then start it with: %s serve\n", program.Invoke(record.Program.Path))
 		return nil
 	}
 	path, err := autostartPath()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	contents := autostartFile(record.Program.Path)
-	if existing, _ := os.ReadFile(path); !bytes.Equal(existing, contents) {
+	contents := autostartEntry(record.Program.Path)
+	if existing, _ := readAutostart(path); !bytes.Equal(existing, contents) {
 		record.Autostart = state.Hash(contents)
 		if err := record.Save(); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, contents, 0o644); err != nil {
+		if err := writeAutostart(path, contents); err != nil {
 			return err
 		}
 	}
-	if err := startService(); err != nil {
+	if err := startService(record.Program.Path, record.Dir()); err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(startTime); ; time.Sleep(100 * time.Millisecond) {

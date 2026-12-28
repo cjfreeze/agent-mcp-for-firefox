@@ -24,6 +24,7 @@ export class Call {
   /** Set as soon as something may have changed on the page. */
   mayHaveActed = false;
   isOver = false;
+  #isWaitingForUser = false;
   logged = { site: "", element: "" };
   #conditions = new Set();
   #stopped = Promise.withResolvers();
@@ -37,7 +38,7 @@ export class Call {
     let left = time;
     this.#timer = setInterval(() => {
       total -= TICK;
-      left -= this.tab && isAsking(this.tab) ? 0 : TICK;
+      left -= this.#isWaitingForUser || (this.tab && isAsking(this.tab)) ? 0 : TICK;
       if (total <= 0 || left <= 0) {
         this.stop(new ToolError("The time limit was reached.", "timed out"));
       }
@@ -60,6 +61,16 @@ export class Call {
     const value = await Promise.race([promise, this.#stopped.promise]);
     this.check();
     return value;
+  }
+
+  /** Like wait, for something that the user has to do first. */
+  async waitForUser(promise) {
+    this.#isWaitingForUser = true;
+    try {
+      return await this.wait(promise);
+    } finally {
+      this.#isWaitingForUser = false;
+    }
   }
 
   /** Throws if the call was stopped. */

@@ -52,6 +52,7 @@ func main() {
 }
 
 func serve([]string) error {
+	leaveConsole()
 	record, err := state.Load()
 	if err != nil {
 		return err

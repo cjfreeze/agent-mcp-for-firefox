@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 )
 
 const panel = `document.getElementById("agent-access-panel")`
@@ -410,7 +408,5 @@ func TestLog(t *testing.T) {
 	if strings.Contains(log, "secret") {
 		t.Errorf("the log says too much:\n%s", log)
 	}
-	if info, _ := os.Stat(b.dir.Log()); info.Mode().Perm() != 0o600 {
-		t.Errorf("%s has mode %v", app.Name, info.Mode())
-	}
+	checkPrivate(t, b.dir.Log())
 }

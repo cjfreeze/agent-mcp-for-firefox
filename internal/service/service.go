@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -189,9 +190,11 @@ func (s *Service) stopHTTP() {
 	}
 }
 
+const windowsInUse = syscall.Errno(10048) // WSAEADDRINUSE
+
 // DescribeListenError explains why an address can't be opened.
 func DescribeListenError(err error, address netip.AddrPort, setting string) error {
-	if errors.Is(err, syscall.EADDRINUSE) {
+	if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, windowsInUse) {
 		return fmt.Errorf("port %d is already in use by another program. Stop it, or change %q in the settings.", address.Port(), setting)
 	}
 	return fmt.Errorf("can't open %s (%w). Check \"address\" and %q in the settings.", address, err, setting)
@@ -269,7 +272,7 @@ func (s *Service) serveCommand(conn *link.Conn) {
 	}
 	switch message.Type {
 	case "status":
-		conn.Write(Status{Version: app.Version, Endpoint: s.state(), Firefox: s.bridge.firefox()}, link.MaxToFirefox)
+		conn.Write(Status{Process: os.Getpid(), Version: app.Version, Endpoint: s.state(), Firefox: s.bridge.firefox()}, link.MaxToFirefox)
 	case "fill":
 		settings := s.settings.Load()
 		if settings.unreadable {
@@ -304,6 +307,7 @@ func Ask(dir state.Dir) (Status, error) {
 
 // Status is the service's part of the status command.
 type Status struct {
+	Process  int           `json:"process"`
 	Version  string        `json:"version"`
 	Endpoint EndpointState `json:"endpoint"`
 	Firefox  FirefoxState  `json:"firefox"`

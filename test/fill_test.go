@@ -35,9 +35,16 @@ func (b *browser) saveLogin(origin, username string) {
 	`, origin, username, password)
 }
 
+// keyStore uses a key of its own, not the one that protects the user's cards.
+const keyStore = `
+	const { OSKeyStore } = ChromeUtils.importESModule("resource://gre/modules/OSKeyStore.sys.mjs");
+	OSKeyStore.STORE_LABEL = "Agent MCP test";
+`
+
 func (b *browser) saveCard() {
 	b.Helper()
-	b.js(`
+	b.Cleanup(func() { b.js(keyStore + `await OSKeyStore.cleanup()`) })
+	b.js(keyStore+`
 		const { formAutofillStorage } = ChromeUtils.importESModule("resource://autofill/FormAutofillStorage.sys.mjs");
 		await formAutofillStorage.initialize();
 		// Firefox may be moving its cards to another storage just then, and loses a card that is added meanwhile.
@@ -45,6 +52,29 @@ func (b *browser) saveCard() {
 			await formAutofillStorage.creditCards.add({ "cc-name": "Test Owner", "cc-number": args[0], "cc-exp-month": 4, "cc-exp-year": 2031 });
 		} while (!(await formAutofillStorage.creditCards.getAll()).length);
 	`, cardNumber)
+	b.signIn("not needed")
+}
+
+// signIn stands in for the system's own sign-in, which no test can answer.
+func (b *browser) signIn(answer string) {
+	b.Helper()
+	b.js(`
+		const { OSKeyStore } = ChromeUtils.importESModule("resource://gre/modules/OSKeyStore.sys.mjs");
+		const name = "extensions.formautofill.creditCards.os-auth.locked.enabled";
+		OSKeyStore.canReauth = () => args[0] !== "not needed";
+		const original = (OSKeyStore.original ??= OSKeyStore.ensureLoggedIn);
+		OSKeyStore.asked = 0;
+		OSKeyStore.ensureLoggedIn = async (message, ...rest) => {
+			if (!message) {
+				return original.call(OSKeyStore, message, ...rest);
+			}
+			OSKeyStore.asked += 1;
+			return { authenticated: args[0] === "accepted" };
+		};
+		Services.prefs.unlockPref(name);
+		Services.prefs.getDefaultBranch("").setBoolPref(name, args[0] !== "turned off");
+		Services.prefs.lockPref(name);
+	`, answer)
 }
 
 // card returns the id of the only saved card.
@@ -71,7 +101,7 @@ func (b *browser) lock() {
 // fill runs the fill command with a value in the pipe.
 func (b *browser) fill(value string, arguments ...string) (string, error) {
 	command := exec.Command(program, append([]string{"fill"}, arguments...)...)
-	command.Env = append(os.Environ(), "XDG_CONFIG_HOME="+b.configHome)
+	command.Env = append(os.Environ(), homeVariables(b.home)...)
 	command.Stdin = strings.NewReader(value)
 	output, err := command.CombinedOutput()
 	b.traffic.Write(output)
@@ -212,6 +242,35 @@ func TestFillCard(t *testing.T) {
 	b.fails(p.try("fill_card", args{"card": "nope"}), "no card with this id")
 	plain := b.page(s.url("one.test", "/pay"))
 	b.fails(plain.try("fill_card", args{"card": card}), "only for HTTPS")
+	b.keepsSecrets()
+}
+
+func TestCardNeedsSignIn(t *testing.T) {
+	s := startSites(t)
+	b := start(t, secretsOn)
+	b.saveCard()
+	var cards []struct{ Card string }
+	b.decode(b.succeeds(b.call("list_cards", nil)), &cards)
+	for _, c := range []struct {
+		answer, asked string
+		isFilled      bool
+	}{{"refused", "1", false}, {"accepted", "1", true}, {"turned off", "0", true}} {
+		b.signIn(c.answer)
+		p := b.page(s.url("localhost", "/pay"))
+		result := p.try("fill_card", args{"card": cards[0].Card})
+		if c.isFilled {
+			b.succeeds(result)
+		} else {
+			b.fails(result, "didn't sign in")
+		}
+		if got := p.valueOf("number"); (got == cardNumber) != c.isFilled {
+			t.Errorf("%s: the field holds %q", c.answer, got)
+		}
+		asked := b.js(`return ChromeUtils.importESModule("resource://gre/modules/OSKeyStore.sys.mjs").OSKeyStore.asked`)
+		if asked != c.asked {
+			t.Errorf("%s: asked %s times", c.answer, asked)
+		}
+	}
 	b.keepsSecrets()
 }
 
@@ -432,24 +491,4 @@ func TestFillCommand(t *testing.T) {
 	if entry.Site != "localhost" || !strings.HasSuffix(entry.Element, " input text") || entry.Outcome != "done" {
 		t.Errorf("the fill was logged as %+v", entry)
 	}
-}
-
-func TestFillCommandHidesTyping(t *testing.T) {
-	s := startSites(t)
-	b := start(t, allowAll)
-	p := b.page(s.url("localhost", "/login"))
-	terminal := exec.Command("script", "-qec", program+" fill --tab "+p.tab+" --field "+p.ref(`textbox "Code"`), "/dev/null")
-	terminal.Env = append(os.Environ(), "XDG_CONFIG_HOME="+b.configHome)
-	var output lockedBuffer
-	terminal.Stdout = &output
-	input, err := terminal.StdinPipe()
-	check(t, err)
-	check(t, terminal.Start())
-	b.eventually("the question", func() bool { return strings.Contains(output.String(), "Value") })
-	input.Write([]byte(typed + "\n"))
-	check(t, terminal.Wait())
-	if !strings.Contains(output.String(), "Filled.") || p.valueOf("code") != typed {
-		t.Errorf("the terminal showed %q", output.String())
-	}
-	b.keepsSecrets(output.String())
 }

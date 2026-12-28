@@ -1,0 +1,40 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # In a private repository, runs only when started by hand.
+    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The usual folder has a short name with "~1", which tests that compare paths can't use.
+      - run: echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -count=1 ./internal/...
+      - name: Install Firefox
+        run: |
+          curl -fsSLo installer.exe "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US"
+          7z x -y "-o$RUNNER_TEMP/firefox" installer.exe core > installer.log && rm installer.exe installer.log
+          grep ^Version= "$RUNNER_TEMP/firefox/core/application.ini"
+      - name: Test
+        env:
+          FIREFOX: ${{ runner.temp }}\firefox\core\firefox.exe
+        run: go test -count=1 -timeout 25m ./test

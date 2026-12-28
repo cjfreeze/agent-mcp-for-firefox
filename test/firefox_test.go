@@ -1,7 +1,9 @@
 // Package test runs the real program against a real Firefox.
 //
 // Set FIREFOX to the path of a Firefox that isn't your own. The tests install
-// into /etc/firefox, which must be writable and empty. Set HEADED=1 to watch.
+// into Firefox's configuration folder, which must be writable and hold nothing
+// of your own: /etc/firefox on Linux, and otherwise Firefox's own folder. Set
+// HEADED=1 to watch.
 package test
 
 import (
@@ -9,14 +11,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -26,9 +26,8 @@ import (
 )
 
 const (
-	configFolder = "/etc/firefox"
-	token        = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
-	linkKey      = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"
+	token   = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+	linkKey = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"
 )
 
 var (
@@ -42,10 +41,14 @@ func TestMain(m *testing.M) {
 		return
 	}
 	os.Exit(func() int {
+		if err := checkAccount(); err != nil {
+			fmt.Println(err)
+			return 1
+		}
 		folder, err := os.MkdirTemp("", "")
 		if err == nil {
 			defer os.RemoveAll(folder)
-			program = filepath.Join(folder, app.Name)
+			program = filepath.Join(folder, app.Name+programSuffix)
 			err = install()
 		}
 		if err == nil {
@@ -63,18 +66,15 @@ func TestMain(m *testing.M) {
 
 func install() error {
 	files := firefox.Files()
-	err := filepath.WalkDir(configFolder, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		name, _ := filepath.Rel(configFolder, path)
-		if _, ours := files[name]; !ours {
-			return fmt.Errorf("%s is not from these tests. Use a machine without its own Firefox configuration", path)
-		}
-		return nil
-	})
+	installed, err := configFiles()
 	if err != nil {
 		return err
+	}
+	for path := range installed {
+		name, _ := filepath.Rel(configFolder, path)
+		if _, ours := files[filepath.ToSlash(name)]; !ours {
+			return fmt.Errorf("%s is not from these tests. Use a machine without its own Firefox configuration", path)
+		}
 	}
 	for name, contents := range files {
 		path := filepath.Join(configFolder, name)
@@ -97,11 +97,11 @@ type browser struct {
 	port     int
 	linkPort int
 	settings string
-	// configHome is where the program finds its own record.
-	configHome string
-	firefox    *exec.Cmd
-	user       *marionette
-	output     lockedBuffer
+	// home is where the program finds its own record.
+	home    string
+	firefox *exec.Cmd
+	user    *marionette
+	output  lockedBuffer
 	// traffic holds everything agents sent and got, and what fill printed.
 	traffic lockedBuffer
 }
@@ -118,12 +118,12 @@ func start(t *testing.T, settings string) *browser {
 	b.configure(settings)
 	b.write(filepath.Join(profile, "user.js"), preferences)
 
-	b.configHome = t.TempDir()
+	b.home = t.TempDir()
 	record, _ := json.Marshal(state.Record{Profile: profile})
-	check(t, os.Mkdir(filepath.Join(b.configHome, app.Name), 0o700))
-	b.write(filepath.Join(b.configHome, app.Name, "setup.json"), string(record))
+	check(t, os.MkdirAll(filepath.Join(configHome(b.home), app.Name), 0o700))
+	b.write(filepath.Join(configHome(b.home), app.Name, "setup.json"), string(record))
 	service := exec.Command(program, "serve")
-	service.Env = append(os.Environ(), "XDG_CONFIG_HOME="+b.configHome)
+	service.Env = append(os.Environ(), homeVariables(b.home)...)
 	service.Stdout, service.Stderr = &b.output, &b.output
 	check(t, service.Start())
 	t.Cleanup(func() { service.Process.Kill(); service.Wait() })
@@ -159,13 +159,9 @@ func (b *browser) startFirefox() {
 	if os.Getenv("HEADED") == "" {
 		b.firefox.Args = append(b.firefox.Args, "--headless")
 	}
-	// Without a usable libsecret, Firefox keeps the key for cards in the profile
-	// and not in the keyring of whoever runs the tests.
-	libraries := b.TempDir()
-	b.write(filepath.Join(libraries, "libsecret-1.so.0"), "")
-	b.firefox.Env = append(os.Environ(), "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1", "LD_LIBRARY_PATH="+libraries)
+	b.firefox.Env = append(os.Environ(), "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1")
 	b.firefox.Stdout, b.firefox.Stderr = &b.output, &b.output
-	b.firefox.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	b.prepare(b.firefox)
 	check(b, b.firefox.Start())
 	b.eventually("Firefox to start", func() bool {
 		port, err := os.ReadFile(filepath.Join(b.profile, "MarionetteActivePort"))
@@ -188,7 +184,7 @@ func (b *browser) stopFirefox() {
 	if b.user != nil {
 		b.user.conn.Close()
 	}
-	syscall.Kill(-b.firefox.Process.Pid, syscall.SIGKILL)
+	kill(b.firefox)
 	b.firefox.Wait()
 	os.Remove(filepath.Join(b.profile, "MarionetteActivePort"))
 }

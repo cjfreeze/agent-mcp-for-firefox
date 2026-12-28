@@ -6,13 +6,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
-	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
-
-const supported = true
 
 // configFolder is where every Firefox on the system looks for our files. It
 // survives updates, and also works for Snap, whose own folder is read-only.
@@ -78,56 +75,6 @@ func profileRoots() []string {
 	}
 }
 
-func makePrivate(path string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	return os.Chmod(path, info.Mode().Perm()&0o700)
-}
-
-func isPrivate(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().Perm()&0o077 == 0
-}
-
-// refuseShared refuses a folder in which other users could swap the program that
-// runs with administrator rights. Many systems give each user a group of their
-// own, so a folder that a group can write to is fine.
-func refuseShared(folder string) error {
-	real, err := filepath.EvalSymlinks(folder)
-	if err != nil {
-		return err
-	}
-	for _, path := range []string{real, filepath.Dir(real), filepath.Dir(folder)} {
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		owner := int(info.Sys().(*syscall.Stat_t).Uid)
-		if owner != os.Geteuid() && owner != 0 || info.Mode().Perm()&0o002 != 0 {
-			return fmt.Errorf("other users can change %s, so the program can't go there. Correct its owner and permissions, or XDG_DATA_HOME", path)
-		}
-	}
-	return nil
-}
-
-func isElevated() bool { return os.Geteuid() == 0 && os.Getenv("SUDO_USER") != "" }
-
-// elevate runs the program at path with administrator rights.
-func elevate(path string, args []string) error {
-	command := exec.Command("sudo", append([]string{path}, args...)...)
-	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := command.Run(); err != nil {
-		quoted := "sudo " + program.Quote(path)
-		for _, arg := range args {
-			quoted += " " + program.Quote(arg)
-		}
-		return fmt.Errorf("this step needs administrator rights (%w). Run it yourself, then try again:\n\n  %s\n", err, quoted)
-	}
-	return nil
-}
-
 const unit = app.Name + ".service"
 
 func autostartPath() (string, error) {
@@ -135,7 +82,7 @@ func autostartPath() (string, error) {
 	return filepath.Join(config, "systemd/user", unit), err
 }
 
-func autostartFile(program string) []byte {
+func autostartEntry(program string) []byte {
 	path := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(program)
 	return fmt.Appendf(nil, `[Unit]
 Description=%s
@@ -154,7 +101,7 @@ func hasAutostart() bool { return systemctl("show", "--property=Version") == nil
 
 func isAutostartOn() bool { return systemctl("is-enabled", unit) == nil }
 
-func startService() error {
+func startService(string, state.Dir) error {
 	if err := systemctl("daemon-reload"); err != nil {
 		return err
 	}
@@ -164,7 +111,7 @@ func startService() error {
 	return systemctl("restart", unit)
 }
 
-func stopService() error { return systemctl("disable", "--now", unit) }
+func stopService(state.Dir) error { return systemctl("disable", "--now", unit) }
 
 func systemctl(args ...string) error {
 	output, err := exec.Command("systemctl", append([]string{"--user", "--quiet"}, args...)...).CombinedOutput()

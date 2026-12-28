@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
@@ -20,8 +19,8 @@ import (
 // HandOver runs the copy instead of this program. It returns if this is the
 // copy, or if something is wrong with the copy.
 func HandOver() {
-	if os.Geteuid() == 0 && os.Getenv("SUDO_USER") != "" {
-		return // A program in the user's folders must not run as root.
+	if IsElevated() {
+		return // A program in the user's folders must not get administrator rights.
 	}
 	if _, err := os.Executable(); err != nil {
 		return // This might be the copy.
@@ -34,7 +33,7 @@ func HandOver() {
 	if installed.Version != app.Version {
 		fmt.Fprintf(os.Stderr, "This is version %s, but version %s is installed and answers: %s\n", app.Version, installed.Version, installed.Path)
 	}
-	err = syscall.Exec(installed.Path, append([]string{installed.Path}, os.Args[1:]...), os.Environ())
+	err = run(installed.Path, os.Args[1:])
 	fmt.Fprintf(os.Stderr, "%s can't start (%v). Version %s answers instead\n", installed.Path, err, app.Version)
 }
 
@@ -74,20 +73,9 @@ func IsCopy(path string) bool {
 // path that lasts.
 func Command() string {
 	if record, err := state.Load(); err == nil && record.Program.Path != "" && IsCopy(record.Program.Path) {
-		return Quote(record.Program.Path)
+		return Invoke(record.Program.Path)
 	}
 	return app.Name
-}
-
-// Quote prepares text for a shell.
-func Quote(text string) string {
-	safe := func(r rune) bool {
-		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./=", r)
-	}
-	if strings.IndexFunc(text, func(r rune) bool { return !safe(r) }) < 0 {
-		return text
-	}
-	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 // IsOlder compares versions such as 0.9.0 and 0.10.0.

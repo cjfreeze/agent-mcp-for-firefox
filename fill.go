@@ -94,6 +94,8 @@ func readSecret() (string, error) {
 	var err error
 	if term.IsTerminal(input) {
 		value, err = askSecret(input)
+	} else if isUnknownTerminal() {
+		return "", errors.New("this terminal can't hide what you type. Use PowerShell or the Command Prompt, or pipe the value in")
 	} else {
 		value, err = io.ReadAll(io.LimitReader(os.Stdin, link.MaxToFirefox))
 	}

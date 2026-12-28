@@ -1,0 +1,37 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # In a private repository, runs only when started by hand.
+    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -count=1 ./internal/...
+      - name: Install Firefox
+        run: |
+          curl -fsSLo firefox.dmg "https://download.mozilla.org/?product=firefox-latest-ssl&os=osx&lang=en-US"
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" firefox.dmg
+          ditto "$RUNNER_TEMP/image/Firefox.app" "$RUNNER_TEMP/Firefox.app"
+          hdiutil detach -quiet "$RUNNER_TEMP/image" && rm firefox.dmg
+          defaults read "$RUNNER_TEMP/Firefox.app/Contents/Info" CFBundleShortVersionString
+      - name: Test
+        env:
+          FIREFOX: ${{ runner.temp }}/Firefox.app/Contents/MacOS/firefox
+        run: go test -count=1 -timeout 25m ./test

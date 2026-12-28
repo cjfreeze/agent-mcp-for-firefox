@@ -2,6 +2,7 @@ import { FileUtils } from "resource://gre/modules/FileUtils.sys.mjs";
 import { config } from "./config.sys.mjs";
 import { ToolError } from "./errors.sys.mjs";
 import { siteOf } from "./permissions.sys.mjs";
+import { realPath } from "./real-path.sys.mjs";
 import { ANY_FOLDER, hostOf } from "./settings-file.sys.mjs";
 
 /** Opens a file for a document, if it is in the folder that the settings name for it. */
@@ -33,7 +34,7 @@ export async function openUpload(call, frame, path) {
 /** The file that a path really leads to, without ".." and links, or null. */
 function resolve(path) {
   try {
-    const file = new FileUtils.File(path);
+    const file = new FileUtils.File(realPath(path));
     file.normalize();
     return file.exists() ? file : null;
   } catch {

@@ -15,6 +15,7 @@ import (
 	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/config"
+	"github.com/cjfreeze/agent-mcp-for-firefox/internal/program"
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/service"
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
@@ -27,8 +28,8 @@ func Uninstall(args []string) error {
 	switch {
 	case flags.NArg() > 0:
 		return fmt.Errorf("uninstall doesn't know what %q means. See: %s uninstall -h", flags.Arg(0), app.Name)
-	case isElevated():
-		return errors.New("run uninstall as yourself, not with sudo. It asks for administrator rights when it needs them")
+	case program.IsElevated():
+		return errors.New("run uninstall as yourself, not as administrator. It asks for administrator rights when it needs them")
 	case !*yes && !canAsk():
 		return errors.New("there is no terminal to ask questions in. Add --yes to go ahead without them")
 	}
@@ -59,11 +60,11 @@ func Uninstall(args []string) error {
 	slices.Reverse(folders)
 	remove, changed := compare(folder, slices.Sorted(maps.Keys(record.Files)), record.Files, firefox.Files())
 	removeOwn, changedOwn := compare(string(dir), slices.Sorted(maps.Keys(record.ProfileFiles)), record.ProfileFiles, nil)
-	contents, _ := os.ReadFile(autostart)
+	contents, _ := readAutostart(autostart)
 	isOurs := contents != nil && record.Autostart != ""
-	isFound := !isOurs && bytes.Equal(contents, autostartFile(record.Program.Path))
-	removeAutostart := isOurs && state.Hash(contents) == record.Autostart
-	changedAutostart := isOurs && !removeAutostart
+	isFound := !isOurs && bytes.Equal(contents, autostartEntry(record.Program.Path))
+	removeEntry := isOurs && state.Hash(contents) == record.Autostart
+	changedAutostart := isOurs && !removeEntry
 	copied, err := os.ReadFile(record.Program.Path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -80,11 +81,11 @@ func Uninstall(args []string) error {
 	})
 	switch {
 	case len(remove) > 0:
-		fmt.Printf("  %d files in %s, which needs administrator rights\n", len(remove), folder)
+		fmt.Printf("  %d files in %s, which needs %s\n", len(remove), folder, needed)
 	case onlyFolders:
-		fmt.Printf("  the empty folders in %s, which needs administrator rights\n", folder)
+		fmt.Printf("  the empty folders in %s, which needs %s\n", folder, needed)
 	}
-	if removeAutostart {
+	if removeEntry {
 		fmt.Printf("  %s\n", autostart)
 	}
 	if removeCopy {
@@ -99,7 +100,7 @@ func Uninstall(args []string) error {
 	}
 	switch {
 	case stopsService && isFound:
-		fmt.Printf("It also turns off %s, which stays because setup didn't create it.\n", autostart)
+		fmt.Printf("It also turns off the service. %s stays, because setup didn't create it.\n", autostart)
 	case stopsService:
 		fmt.Println("It also turns off the service that starts when you log in.")
 	}
@@ -129,7 +130,7 @@ func Uninstall(args []string) error {
 		}
 	}
 	if *all {
-		remove, removeOwn, removeAutostart = append(remove, changed...), append(removeOwn, changedOwn...), isOurs
+		remove, removeOwn, removeEntry = append(remove, changed...), append(removeOwn, changedOwn...), isOurs
 		removeCopy = isOurCopy
 	}
 
@@ -140,15 +141,15 @@ func Uninstall(args []string) error {
 		}
 	}
 	if stopsService {
-		if err := stopService(); err != nil {
+		if err := stopService(dir); err != nil {
 			return err
 		}
 		if err := checkStopped(dir); err != nil {
 			return err
 		}
 	}
-	if removeAutostart {
-		if err := os.Remove(autostart); err != nil {
+	if removeEntry {
+		if err := removeAutostart(autostart); err != nil {
 			return err
 		}
 	}
@@ -156,7 +157,7 @@ func Uninstall(args []string) error {
 		return err
 	}
 	if removeCopy {
-		if err := os.Remove(record.Program.Path); err != nil {
+		if err := deleteProgram(record.Program.Path); err != nil {
 			return err
 		}
 	}

@@ -1,6 +1,8 @@
 // Fills in secrets that the agent doesn't get to see. No message, result or log
 // entry here may contain one.
 
+import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
+import { DISPLAY_NAME } from "../app.sys.mjs";
 import { config } from "../config.sys.mjs";
 import { ToolError } from "../errors.sys.mjs";
 import { pages } from "../pages.sys.mjs";
@@ -56,6 +58,7 @@ export const fillCard = {
         throw new ToolError("Firefox has no card with this id. Use list_cards.");
       }
       await pages.ask(call, frame, "find-card-fields", { target });
+      await signIn(call);
       const number = await call.wait(decryptNumber(card));
       const details = Object.entries(card).filter(([key]) => /^cc-(?!number|csc)/.test(key));
       return JSON.stringify(
@@ -122,6 +125,37 @@ async function savedLogins(frame) {
 async function savedCards() {
   await lazy.formAutofillStorage.initialize();
   return lazy.formAutofillStorage.creditCards.getAll();
+}
+
+/**
+ * On Windows and macOS, the user can have Firefox ask for the system's sign-in
+ * before it fills a card. Then this does the same.
+ */
+async function signIn(call) {
+  if (!lazy.OSKeyStore.canReauth() || !isSignInWanted()) {
+    return;
+  }
+  const message =
+    AppConstants.platform === "macosx" // The system puts "Firefox is trying to" before it.
+      ? "let your agent fill a saved card"
+      : `${DISPLAY_NAME}: your agent wants to fill a saved card.`;
+  const signedIn = lazy.OSKeyStore.ensureLoggedIn(message, DISPLAY_NAME, call.tab.documentGlobal);
+  // A refusal is an answer here, not an error.
+  if (!(await call.waitForUser(signedIn)).authenticated) {
+    throw new ToolError("The user didn't sign in to unlock the card.", "locked");
+  }
+  call.recheck();
+}
+
+/** Firefox keeps this preference locked, which hides its value. */
+function isSignInWanted() {
+  const name = "extensions.formautofill.creditCards.os-auth.locked.enabled";
+  Services.prefs.unlockPref(name);
+  try {
+    return Services.prefs.getBoolPref(name, true);
+  } finally {
+    Services.prefs.lockPref(name);
+  }
 }
 
 async function decryptNumber(card) {

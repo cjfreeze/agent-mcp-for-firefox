@@ -40,7 +40,7 @@ func installProgram(record *state.Record) error {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return err
 	}
-	if err := refuseShared(folder); err != nil {
+	if err := keepOthersOut(folder); err != nil {
 		return err
 	}
 	if found, _ := os.ReadFile(path); bytes.Equal(found, contents) && !isLink(path) {
@@ -64,7 +64,7 @@ func installProgram(record *state.Record) error {
 	if err := record.Save(); err != nil {
 		return err
 	}
-	if err := os.Rename(staged.Name(), path); err != nil {
+	if err := replaceProgram(staged.Name(), path, record.Dir()); err != nil {
 		record.NextProgram = state.Program{}
 		return errors.Join(err, record.Save())
 	}

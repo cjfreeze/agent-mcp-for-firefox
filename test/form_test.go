@@ -56,7 +56,7 @@ func TestNothingOpensInFrontOfTheUser(t *testing.T) {
 		p.does("press_key", args{"key": key})
 	}
 	for _, key := range []string{"t", "f", "l", "w", "p", "s"} {
-		p.does("press_key", args{"key": key, "modifiers": []string{"ctrl"}})
+		p.does("press_key", args{"key": key, "modifiers": []string{accelerator}})
 	}
 	p.does("press_key", args{"key": "F6"})
 	if opened := b.opened(); opened != "" {
@@ -97,7 +97,7 @@ func TestPressKey(t *testing.T) {
 			if keys := p.inPage(inFrame, keys); keys != `"keydown true a KeyA 65,keydown true   Space 32,keydown true B KeyB 66,keydown true 1 Digit1 49"` {
 				t.Errorf("the page saw %s", keys)
 			}
-			p.does("press_key", args{"key": "a", "modifiers": []string{"ctrl"}})
+			p.does("press_key", args{"key": "a", "modifiers": []string{accelerator}})
 			p.does("press_key", args{"key": "Delete"})
 			if value := p.inPage(inFrame, value); value != `""` {
 				t.Errorf("the field still holds %s", value)
@@ -112,7 +112,7 @@ func TestPressKey(t *testing.T) {
 					t.Errorf("Tab %v led to %s", step.modifiers, focus.Focused)
 				}
 			}
-			b.fails(p.try("press_key", args{"key": "v", "modifiers": []string{"ctrl"}}), "clipboard")
+			b.fails(p.try("press_key", args{"key": "v", "modifiers": []string{accelerator}}), "clipboard")
 			b.fails(p.try("press_key", args{"key": "Enterr"}), "no key")
 			p.does("press_key", args{"key": "Enter"})
 			b.eventually("the form to be sent", func() bool { return p.inPage(inFrame, "document.title") == `"Other"` })

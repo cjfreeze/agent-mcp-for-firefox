@@ -161,7 +161,7 @@ func autostartPiece(copied state.Program, isRunning bool) piece {
 			if program.Check(copied) != nil {
 				return broken(p, p.Detail, runSetup())
 			}
-			return broken(p, p.Detail, "run: "+program.Quote(copied.Path)+" serve")
+			return broken(p, p.Detail, "run: "+program.Invoke(copied.Path)+" serve")
 		}
 		return p
 	}
@@ -170,11 +170,11 @@ func autostartPiece(copied state.Program, isRunning bool) piece {
 		return broken(p, err.Error(), "")
 	}
 	p.Detail = path
-	contents, err := os.ReadFile(path)
+	contents, err := readAutostart(path)
 	if err != nil {
 		return broken(p, path+" is missing", runSetup())
 	}
-	if string(contents) != string(autostartFile(copied.Path)) {
+	if string(contents) != string(autostartEntry(copied.Path)) {
 		return broken(p, path+" was changed, or starts another copy of the program", runSetup())
 	}
 	if !isAutostartOn() {

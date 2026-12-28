@@ -32,7 +32,7 @@ go test ./internal/...
 FIREFOX=/path/to/firefox go test -count=1 -timeout 25m ./test
 ```
 
-The last one starts Firefox in new profiles. It installs the script in `/etc/firefox`, which must be empty and writable, so use a container or a spare machine. Add `-run TestTyping` for one test, and `HEADED=1` to watch.
+The last one starts Firefox in new profiles. It installs the script in `/etc/firefox`, which must be empty and writable, so use a container or a spare machine. On Windows and macOS it uses the folder of the Firefox you name, so give it a copy, and on Windows an account that doesn't have this program set up. On macOS, set `TMPDIR` to a folder whose path has no links. Add `-run TestTyping` for one test, and `HEADED=1` to watch. `UPDATE=1 … -run TestFirefoxUpdate` lets an older Firefox update itself and checks that everything still works.
 
 `release/check.sh` builds the packages and tries them. It needs npm and Python 3.
 
@@ -40,4 +40,4 @@ A change in behavior needs a test. Comment only what the code can't say.
 
 ## Dependencies
 
-- [`golang.org/x/term`](https://pkg.go.dev/golang.org/x/term), with `golang.org/x/sys`, hides what you type in `fill`. The standard library can't do that.
+- [`golang.org/x/term`](https://pkg.go.dev/golang.org/x/term), with `golang.org/x/sys`, hides what you type in `fill`. On Windows, `x/sys` also sets who may read a file and starts the service at login. The standard library can't do either.
