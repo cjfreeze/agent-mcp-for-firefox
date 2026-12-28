@@ -21,6 +21,7 @@ It also adds a small service that starts when you log in, and a folder with the 
 - macOS doesn't let Terminal change other apps at first. Setup opens the right page of System Settings; turn on Terminal, let it restart, and run setup again.
 - On macOS, the service is listed under Login Items by the name on the certificate, not as "agent-mcp-for-firefox". `codesign --verify` fails for Firefox until you uninstall, but Firefox starts normally.
 - Firefox can load only one AutoConfig script. If you already have another one, setup stops without changing anything.
+- On Linux, the program goes to `XDG_DATA_HOME` instead of `~/.local/share` if that is set.
 - Linux without systemd for users: setup prints the command that starts the service. Keep it running.
 
 `uninstall` removes all of this and asks before it deletes files you have changed. Your Firefox profile stays. On Windows, it tells you which folder is left to delete.
@@ -33,7 +34,9 @@ Click the arrow next to the toolbar button, then **Settings**. They are stored i
 |---|---|---|
 | `enabled` | `on` | The same as the toolbar button. |
 | `address`, `port` | `127.0.0.1`, `28417` | Where agents connect. |
+| `link_port` | `28418` | Connects Firefox to the service, on this computer only. |
 | `token_required` | `on` | Agents must send the token. |
+| `allowed_origins` | empty | Web apps that may connect, such as `https://example.com`, separated by spaces. |
 | `show_activity` | `on` | Marks the tab an agent works in, and outlines what it reads or uses. Firefox draws this outside the page. |
 | `human_tabs` | `off` | All your tabs: `off`, `read-only` or `full`. **Agent access** in a tab's menu or the panel changes one tab. |
 | `access` | `ask` | Sites: `ask`, `allow` or `never`. |
@@ -56,7 +59,7 @@ access = never
 
 The most specific rule wins, but "never" wins over everything, also over full access. A rule also limits the tabs you share one by one.
 
-If you choose less than **Full** for a tab the agent opened, that tab becomes yours.
+A tab you share stays shared until you close it or restart Firefox. If you choose less than **Full** for a tab the agent opened, that tab becomes yours.
 
 ### Agents on other computers
 
@@ -100,7 +103,7 @@ Both ways work only on HTTPS pages and pages on this computer, and don't submit 
 - network responses and scripts, if you turn them on;
 - a site that repeats the value elsewhere on the page, or copies the field into another document, such as a frame or the next page;
 - a copy of a filled value with fewer than eight characters, such as a security code, in another field;
-- a card or password field that you or the site filled, if neither its type, its `autocomplete` attribute nor an English name such as `cardnumber` says what it is;
+- a card or password field that you or the site filled, if neither its type, its `autocomplete` attribute nor an English name such as `cardnumber` says what it is.
 
 Don't give the agent a password as text. The model and its logs would have it.
 

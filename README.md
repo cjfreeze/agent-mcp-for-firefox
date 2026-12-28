@@ -16,7 +16,7 @@ An [MCP](https://modelcontextprotocol.io) server for the Firefox you already use
 </picture>
 
 - Agents only see the tabs they open. To share one of yours, right-click it and pick **Agent access**.
-- Right-click something on a page and pick **Point agent at this**, then ask about it.
+- Right-click something on a page and pick **Point agent at this**, then ask about it. If the tab isn't shared yet, the item says so and shares it read-only.
 - Firefox asks you before an agent uses a new site.
 - The toolbar button stops all agents at once.
 - Agents can fill your saved logins and cards without being shown the password or card number. This is off by default.
@@ -96,7 +96,7 @@ Open them from the arrow next to the toolbar button. You can allow or block site
 
 - A Firefox update can break this. It uses parts of Firefox that Mozilla may change at any time.
 - Any program running as you can change the settings, including an agent with a shell.
-- Agents can't open private windows, Firefox's own pages or local files.
+- Agents can't see or open private windows, Firefox's own pages or local files.
 - It doesn't solve CAPTCHAs or try to get around bot detection.
 
 Tested on Linux, macOS 26 on Apple silicon, and Windows. [More on what's tested and what isn't](docs/reference.md#tested-versions).

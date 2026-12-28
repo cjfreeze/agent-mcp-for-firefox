@@ -19,4 +19,4 @@ Checked on 2026-12-26 with Firefox 162.0.2.
 6. The README of its browser, [Camoucat](https://github.com/daijro/camoucat) (formerly Camoufox), describes trusted input. Not tested.
 7. See its README. Other servers for modified browsers were not checked.
 
-Computer-use tools take screenshots and move the mouse. They work with every program, but you can't use the computer at the same time.
+Computer-use tools take screenshots and move the mouse. They work with every program, but you usually can't use the computer at the same time.
