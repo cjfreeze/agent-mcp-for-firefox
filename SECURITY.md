@@ -1,6 +1,6 @@
 # Security
 
-## What you are trusting
+## Before you install
 
 - **The script runs with the browser's full rights.** A bug in it is a bug in your browser.
 - **An agent can do what you can do**, within your settings. That includes acting on accounts you are signed in to, on every site you allow.
@@ -12,7 +12,7 @@
 - **Web pages can carry instructions aimed at your agent.** The tools mark page content as untrusted, and site settings limit the damage, but neither prevents it.
 - **Scripts together with saved logins or cards let an agent read the filled values.** A script may also leave code running in the page until you reload it.
 
-The [README](README.md#passwords-and-cards) lists where a filled value can still show up.
+The [reference](docs/reference.md#passwords-and-cards) lists where a filled value can still show up.
 
 ## How it is built
 
@@ -27,7 +27,7 @@ The [README](README.md#passwords-and-cards) lists where a filled value can still
 ## Turning it off
 
 - **Now:** click the toolbar button. It cancels running calls, and stays off when Firefox restarts.
-- **For good:** run the program's `uninstall`, as under [Install](README.md#install), then restart Firefox.
+- **For good:** run [`uninstall`](README.md#install), then restart Firefox.
 
 ## Changing the token
 

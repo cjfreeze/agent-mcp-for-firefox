@@ -157,6 +157,7 @@ func absoluteLinks(readme []byte) []byte {
 	for from, to := range map[string]string{
 		`src="docs/`:     `src="` + raw,
 		`srcset="docs/`:  `srcset="` + raw,
+		"](docs/":        "](" + blob + "docs/",
 		"](SECURITY.md)": "](" + blob + "SECURITY.md)",
 		"](LICENSE)":     "](" + blob + "LICENSE)",
 	} {
