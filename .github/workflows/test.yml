@@ -13,8 +13,6 @@ permissions:
 
 jobs:
   check:
-    # In a private repository, runs only when started by hand.
-    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -35,7 +33,6 @@ jobs:
       - run: go test -count=1 ./internal/...
 
   packages:
-    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +49,6 @@ jobs:
       - run: release/check.sh
 
   firefox:
-    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:

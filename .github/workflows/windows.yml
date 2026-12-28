@@ -11,8 +11,6 @@ permissions:
 
 jobs:
   test:
-    # In a private repository, runs only when started by hand.
-    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
