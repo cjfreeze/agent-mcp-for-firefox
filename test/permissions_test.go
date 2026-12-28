@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 )
 
 const allowAll = "access = allow"
@@ -207,14 +206,35 @@ func TestUnansweredQuestion(t *testing.T) {
 	b.js(`gNotificationBox.currentNotification.dismiss()`)
 	b.fails(<-closed, "needs the user's permission")
 
-	began := time.Now()
-	b.fails(b.call("open_tab", page), "needs the user's permission")
-	if waited := time.Since(began).Round(time.Second); waited < 60*time.Second || waited > 65*time.Second {
-		t.Errorf("the question stayed for %s", waited)
+	unanswered := b.later("open_tab", page)
+	b.question()
+	// Firefox counts the time, the last ten seconds one by one, so a machine
+	// that holds it up changes nothing.
+	b.js(`
+		const bar = gNotificationBox.currentNotification;
+		const isThere = [];
+		const look = () => isThere.push(gNotificationBox.currentNotification === bar);
+		setTimeout(async () => {
+			look();
+			for (let second = 0; second < 10; second++) {
+				await new Promise((resolve) => setTimeout(resolve, 1000));
+			}
+			look();
+			window.isThere = isThere;
+		}, 55_000);
+	`)
+	isThere := "null"
+	b.eventually("the question's time to pass", func() bool {
+		isThere = b.js(`
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			return window.isThere ?? null;
+		`)
+		return isThere != "null"
+	})
+	if isThere != "[true,false]" {
+		t.Errorf("whether the question was there after 55 and 65 seconds: %s", isThere)
 	}
-	if open := b.js(`return Boolean(gNotificationBox.currentNotification)`); open != "false" {
-		t.Error("the question is still there")
-	}
+	b.stopped(unanswered, "needs the user's permission")
 	if s.saw("one.test/plain") {
 		t.Error("the page was requested without permission")
 	}

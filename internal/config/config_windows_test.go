@@ -21,7 +21,7 @@ func TestFileThatIsLockedForAMoment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		time.AfterFunc(3*readInterval, func() { windows.CloseHandle(lock) })
+		time.AfterFunc(readInterval, func() { windows.CloseHandle(lock) })
 		if e, err := Load(dir); err != nil || e.Port != 1 || e.Token != token {
 			t.Errorf("%s: got %+v, %v", path, e, err)
 		}

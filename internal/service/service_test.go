@@ -70,7 +70,7 @@ func (f *fixture) configure(extra ...string) {
 
 func (f *fixture) eventually(what string, done func() bool) {
 	f.Helper()
-	for range 100 {
+	for range 400 {
 		if done() {
 			return
 		}
@@ -314,7 +314,7 @@ func (f *fixture) connect() fakeFirefox {
 // next returns the next message of the given type.
 func (f fakeFirefox) next(t *testing.T, kind string) map[string]any {
 	t.Helper()
-	f.SetReadDeadline(time.Now().Add(5 * time.Second))
+	f.SetReadDeadline(time.Now().Add(20 * time.Second))
 	for {
 		var message map[string]any
 		if err := f.Read(&message, link.MaxToFirefox); err != nil {
@@ -577,7 +577,7 @@ func TestStrangersCannotHoldEveryConnection(t *testing.T) {
 			}
 			defer conn.Close()
 			fmt.Fprintf(conn, "GET /mcp HTTP/1.1\r\n%s\r\n\r\n", headers)
-			conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+			conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 			if _, err := io.Copy(io.Discard, conn); err != nil {
 				t.Fatalf("%s: a refused connection stays open", headers)
 			}

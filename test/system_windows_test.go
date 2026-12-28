@@ -124,8 +124,10 @@ func TestSettingsAreSavedOnceTheFileIsFree(t *testing.T) {
 	b := start(t, allowAll)
 	file, err := os.Open(b.dir.Config())
 	check(t, err)
-	time.AfterFunc(500*time.Millisecond, func() { file.Close() })
 	b.clickButton()
+	b.eventually("Firefox to write the new file", func() bool { _, err := os.Stat(b.dir.Config() + ".new"); return err == nil })
+	time.Sleep(200 * time.Millisecond)
+	file.Close()
 	b.savesOff()
 }
 

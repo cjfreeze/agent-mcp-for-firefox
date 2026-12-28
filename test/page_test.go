@@ -489,7 +489,11 @@ func TestWaitForGoneText(t *testing.T) {
 					strings.Contains(text, stillLoads) == slices.Contains(test.frames, slow) &&
 					strings.Contains(text, isBlocked) == slices.Contains(test.frames, never)
 			})
-			waiting := b.later("wait_for", args{"tab": p.tab, "text": "Hello", "gone": true, "seconds": 3})
+			seconds := 3
+			if test.next != "" {
+				seconds = 10 // The next page has to arrive in this time.
+			}
+			waiting := b.later("wait_for", args{"tab": p.tab, "text": "Hello", "gone": true, "seconds": seconds})
 			if test.next != "" {
 				time.Sleep(time.Second)
 				p.inPage(false, fmt.Sprintf(`document.querySelector("iframe").src = %q`, test.next))
@@ -623,7 +627,7 @@ func TestNotesWhileFramesLoad(t *testing.T) {
 					Met  bool
 					Note string
 				}
-				b.decode(b.succeeds(p.try("wait_for", args{"text": "Hello", "gone": true, "seconds": 3})), &wait)
+				b.decode(b.succeeds(p.try("wait_for", args{"text": "Hello", "gone": true})), &wait)
 				if !wait.Met || !strings.Contains(wait.Note, blank) {
 					t.Errorf("met is %t with the note %q", wait.Met, wait.Note)
 				}

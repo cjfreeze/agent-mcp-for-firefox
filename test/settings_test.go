@@ -20,14 +20,18 @@ func (b *browser) running(s *sites) <-chan result {
 	return call
 }
 
-// stopped fails the test unless the call ends within two seconds, for this reason.
+// stopped fails the test unless the call ends within three seconds, for this
+// reason. Firefox counts them, so a machine that holds it up has more time.
 func (b *browser) stopped(call <-chan result, reason string) {
 	b.Helper()
-	select {
-	case r := <-call:
-		b.fails(r, reason)
-		return
-	case <-time.After(2 * time.Second):
+	for range 30 {
+		select {
+		case r := <-call:
+			b.fails(r, reason)
+			return
+		default:
+			b.js(`await new Promise((resolve) => setTimeout(resolve, 100))`)
+		}
 	}
 	began := time.Now()
 	select {

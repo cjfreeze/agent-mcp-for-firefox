@@ -316,7 +316,8 @@ func TestEachCardNeedsItsOwnSignIn(t *testing.T) {
 	b.ownSignIn()
 	later := func(p *page) <-chan result {
 		done := b.later("fill_card", args{"tab": p.tab, "card": card})
-		time.Sleep(500 * time.Millisecond) // until it waits
+		b.eventually("a sign-in", func() bool { return b.openDialogs() == "1" })
+		time.Sleep(500 * time.Millisecond) // until it waits, if the sign-in is another call's
 		return done
 	}
 
