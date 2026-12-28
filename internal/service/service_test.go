@@ -600,11 +600,16 @@ func (f *fixture) openSilently(port, count int) {
 					return
 				default:
 				}
-				if conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
-					conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-					io.Copy(io.Discard, conn)
-					conn.Close()
+				conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+				if err != nil {
+					// Without a pause, hundreds of attempts at once would hold up
+					// the service, which runs in this process too.
+					time.Sleep(100 * time.Millisecond)
+					continue
 				}
+				conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				io.Copy(io.Discard, conn)
+				conn.Close()
 			}
 		}()
 	}
@@ -613,7 +618,7 @@ func (f *fixture) openSilently(port, count int) {
 
 func TestSilentConnectionsCannotLockOutAgents(t *testing.T) {
 	most := 2 * maxHTTPNewcomers
-	if runtime.GOOS == "windows" { // It refuses connections instead of letting that many wait.
+	if runtime.GOOS == "windows" { // It refuses connections when too many wait, so stay below the limit.
 		most = maxHTTPNewcomers - maxAgents
 	}
 	for _, count := range []int{200, most} {

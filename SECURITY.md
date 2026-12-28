@@ -7,7 +7,7 @@
 - **So can anyone who has the token.** With full access on, that is everything you have open or are signed in to, and also filling your saved logins and cards and reading them back with a script.
 - **Any program that runs as you can read the token, and can change the settings.** So can an agent with a shell.
 - **With the token off, any program on this computer can control the browser.** If you also open the port to a network, so can anyone who reaches it. Traffic isn't encrypted.
-- **Any program on this computer can keep the service busy** with more than a thousand connections, and so can anyone who reaches the port. That blocks your agents, but gives no access.
+- **Any program on this computer can keep the service busy** with more than a thousand connections, and so can anyone who reaches the port. On Windows, more than 200 new ones at once can do so for a moment. That blocks your agents, but gives no access.
 - **Web pages can carry instructions aimed at your agent.** The tools mark page content as untrusted, and site settings limit the damage, but neither prevents it.
 - **Scripts together with saved logins or cards let an agent read the filled values.** A script may also leave code running in the page until you reload it.
 

@@ -556,39 +556,42 @@ func TestNotesOnClosedFrames(t *testing.T) {
 	}
 }
 
-// watchFrames adds 20 frames one by one, looks at each until a moment after it settles, and returns the notes.
+// watchFrames adds 20 frames, looks at them until a moment after all have settled, and returns the notes.
 const watchFrames = tabsModule + `
 	const { pages } = ChromeUtils.importESModule("chrome://agent-mcp-for-firefox/content/pages.sys.mjs");
 	const { closedFrame, siteOf } = ChromeUtils.importESModule("chrome://agent-mcp-for-firefox/content/permissions.sys.mjs");
 	const [id, address, how] = args;
 	const tab = tabs.find(id);
 	const { linkedBrowser: { browsingContext: page, messageManager } } = tab;
-	const add = "{ const { document } = content; document.body.appendChild(document.createElement('iframe')).src = '" + address + "'; }";
+	const add = "{ const { document } = content; for (let i = 0; i < 20; i++) document.body.appendChild(document.createElement('iframe')).src = '" + address + "'; }";
+	messageManager.loadFrameScript("data:," + encodeURIComponent(add), false);
 	const during = new Set();
-	for (let i = 0; i < 20; i++) {
-		const others = new Set(page.children);
-		messageManager.loadFrameScript("data:," + encodeURIComponent(add), false);
-		let isSettled = false;
-		for (let end = Date.now() + 5000; Date.now() < end; await new Promise((resolve) => Services.tm.dispatchToMainThread(resolve))) {
-			const context = page.children.find((child) => !others.has(child));
-			const frame = context?.currentWindowGlobal;
-			if (how === "stop" && frame && !siteOf(frame)) {
+	const settled = new Set();
+	for (let end = Date.now() + 20000; Date.now() < end; await new Promise((resolve) => Services.tm.dispatchToMainThread(resolve))) {
+		for (const context of page.children) {
+			const frame = context.currentWindowGlobal;
+			if (!frame) {
+				continue;
+			}
+			if (how === "stop" && !siteOf(frame)) {
 				context.stop(Ci.nsIWebNavigation.STOP_ALL);
 			}
 			// A refused load is an empty document for a moment, before its error page.
-			if (frame && !(how === "refuse" ? frame.isInitialDocument : pages.isPlaceholder(frame))) {
+			if (!(how === "refuse" ? frame.isInitialDocument : pages.isPlaceholder(frame))) {
 				during.add(closedFrame(tab, frame, false) ?? "none");
 			}
 			// Until its load starts, a frame is an empty document of the page around it.
-			if (!isSettled && frame && (how === "stop" ? !siteOf(frame) && !pages.isPlaceholder(frame) : !frame.isInitialDocument)) {
-				isSettled = true;
-				end = Date.now() + 100;
+			if (!settled.has(context) && (how === "stop" ? !siteOf(frame) && !pages.isPlaceholder(frame) : !frame.isInitialDocument)) {
+				settled.add(context);
+				if (settled.size === 20) {
+					end = Date.now() + 100;
+				}
 			}
 		}
 	}
-	const settled = page.children.map(({ currentWindowGlobal: frame }) =>
+	const notes = page.children.map(({ currentWindowGlobal: frame }) =>
 		pages.isPlaceholder(frame) ? "loading" : (closedFrame(tab, frame, false) ?? "none"));
-	return JSON.stringify({ During: [...during], Settled: [...new Set(settled)], Count: settled.length });
+	return JSON.stringify({ During: [...during], Settled: [...new Set(notes)], Count: settled.size });
 `
 
 func TestNotesWhileFramesLoad(t *testing.T) {
@@ -610,7 +613,7 @@ func TestNotesWhileFramesLoad(t *testing.T) {
 			// A frame is empty and readable until its load starts.
 			during := slices.DeleteFunc(got.During, func(note string) bool { return test.how == "stop" && note == "none" })
 			if want := []string{test.settled}; got.Count != 20 || !slices.Equal(got.Settled, want) || !slices.Equal(during, want) {
-				t.Errorf("%d frames had the notes %q and ended with %q, want %q", got.Count, got.During, got.Settled, want)
+				t.Errorf("%d of 20 frames settled, had the notes %q and ended with %q, want %q", got.Count, got.During, got.Settled, want)
 			}
 			if test.how == "stop" {
 				var wait struct {
