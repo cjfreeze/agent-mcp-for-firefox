@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,9 @@ func TestMain(m *testing.M) {
 			build := exec.Command("go", "build", "-o", program, "..")
 			build.Stderr = os.Stderr
 			err = build.Run()
+		}
+		if err == nil && runtime.GOOS == "darwin" { // The released program has the hardened runtime too.
+			err = exec.Command("codesign", "--sign", "-", "--options", "runtime", "--force", program).Run()
 		}
 		if err != nil {
 			fmt.Println(err)

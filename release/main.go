@@ -1,10 +1,12 @@
 // Command release builds the packages of a version into the dist folder.
-// The same source and Go version always give the same files.
+// The same source and Go version always give the same files, except for the
+// signatures on the programs for macOS.
 package main
 
 import (
 	"bytes"
 	_ "embed"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -46,13 +48,15 @@ func (t target) name() string { return app.Name + "-" + t.node[0] + "-" + t.node
 var goLicense []byte
 
 func main() {
-	if err := release("dist"); err != nil {
+	signer := flag.String("sign-macos", "", "`certificate` that signs the programs for macOS. Needs a Mac")
+	flag.Parse()
+	if err := release("dist", *signer); err != nil {
 		fmt.Fprintln(os.Stderr, "release:", err)
 		os.Exit(1)
 	}
 }
 
-func release(folder string) error {
+func release(folder, signer string) error {
 	if info, err := os.Lstat(folder); err == nil && !info.IsDir() {
 		return fmt.Errorf("%s is not a folder of its own. Move it away first", folder)
 	}
@@ -73,7 +77,7 @@ func release(folder string) error {
 	output := map[string][]byte{"npm/" + app.Name + "-" + app.Version + ".tgz": npmMain(readme, licenses)}
 	var sums strings.Builder
 	for _, t := range targets {
-		program, err := build(t)
+		program, err := build(t, signer)
 		if err != nil {
 			return err
 		}
@@ -108,7 +112,7 @@ func release(folder string) error {
 	return nil
 }
 
-func build(t target) (file, error) {
+func build(t target, signer string) (file, error) {
 	folder, err := os.MkdirTemp("", "")
 	if err != nil {
 		return file{}, err
@@ -125,8 +129,24 @@ func build(t target) (file, error) {
 	if err := command.Run(); err != nil {
 		return file{}, fmt.Errorf("building for %s/%s: %w", t.goos, t.goarch, err)
 	}
+	if t.goos == "darwin" && signer != "" {
+		if err := sign(path, signer); err != nil {
+			return file{}, err
+		}
+	}
 	contents, err := os.ReadFile(path)
 	return file{name: name, contents: contents, isProgram: true}, err
+}
+
+// sign adds a signature that Apple's notary service accepts. macOS recognizes
+// a later version by the identifier and the certificate.
+func sign(path, signer string) error {
+	command := exec.Command("codesign", "--sign", signer, "--identifier", "io.github.cjfreeze."+app.Name, "--options", "runtime", "--timestamp", "--force", path)
+	command.Stderr = os.Stderr
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("signing %s: %w", path, err)
+	}
+	return nil
 }
 
 // absoluteLinks makes the README's links to other files work outside the

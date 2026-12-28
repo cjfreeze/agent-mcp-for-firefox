@@ -89,7 +89,7 @@ You need Linux, Windows or macOS, and Firefox 153 or newer from Mozilla. Ubuntu'
    if (Select-String -Quiet $sum SHA256SUMS) { tar.exe -xf "$name.zip"; if ($?) { & ".\$name\agent-mcp-for-firefox.exe" setup } } else { "The checksum is wrong." }
    ```
 
-   The programs aren't signed. If you download them with a browser instead, macOS or Windows may refuse to start them.
+   The programs for macOS are signed, and Apple has notarized them. The one for Windows isn't signed yet. If you download it with a browser instead, Windows may refuse to start it.
 
 2. Answer setup's questions. It lists what it will write before it starts, and lets you choose if there is more than one Firefox or profile.
 

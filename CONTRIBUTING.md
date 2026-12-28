@@ -36,6 +36,8 @@ The last one starts Firefox in new profiles. It installs the script in `/etc/fir
 
 `release/check.sh` builds the packages and tries them. It needs npm and Python 3.
 
+The same source and Go version give the same files, except for the signatures on the programs for macOS. To compare one with your own build, run `codesign --remove-signature FILE && codesign --sign - --identifier x FILE` on both, on a Mac. Then they are identical.
+
 A change in behavior needs a test. Comment only what the code can't say.
 
 ## Dependencies
