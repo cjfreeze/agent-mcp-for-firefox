@@ -164,6 +164,9 @@ func addFiles(found map[string]string, root string) error {
 			return nil // A running Firefox removes files too.
 		}
 		found[path] = string(contents)
+		if !strings.Contains(path, app.Name) {
+			return nil // On Windows, a running Firefox keeps some of its files locked.
+		}
 		return err
 	})
 }

@@ -44,5 +44,5 @@ func wheel(t target, program file, readme []byte, licenses []file) []byte {
 		fmt.Fprintf(&record, "%s,sha256=%s,%d\n", f.name, base64.RawURLEncoding.EncodeToString(hash[:]), len(f.contents))
 	}
 	fmt.Fprintf(&record, "%sRECORD,,\n", info)
-	return zipped(append(files, file{name: info + "RECORD", contents: record.Bytes()}))
+	return zipped("", append(files, file{name: info + "RECORD", contents: record.Bytes()}))
 }

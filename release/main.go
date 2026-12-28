@@ -23,6 +23,8 @@ const (
 // target is a system that gets a finished program.
 type target struct {
 	goos, goarch string
+	// label names the archive.
+	label string
 	// node is what Node.js calls the system and the processor.
 	node [2]string
 	// wheel lists the platform tags for Python. The program is static, so it
@@ -31,8 +33,11 @@ type target struct {
 }
 
 var targets = []target{
-	{"linux", "amd64", [2]string{"linux", "x64"}, []string{"manylinux2014_x86_64", "manylinux_2_17_x86_64", "musllinux_1_1_x86_64"}},
-	{"linux", "arm64", [2]string{"linux", "arm64"}, []string{"manylinux2014_aarch64", "manylinux_2_17_aarch64", "musllinux_1_1_aarch64"}},
+	{"linux", "amd64", "linux-x64", [2]string{"linux", "x64"}, []string{"manylinux2014_x86_64", "manylinux_2_17_x86_64", "musllinux_1_1_x86_64"}},
+	{"linux", "arm64", "linux-arm64", [2]string{"linux", "arm64"}, []string{"manylinux2014_aarch64", "manylinux_2_17_aarch64", "musllinux_1_1_aarch64"}},
+	{"darwin", "arm64", "macos-arm64", [2]string{"darwin", "arm64"}, []string{"macosx_13_0_arm64"}},
+	{"darwin", "amd64", "macos-x64", [2]string{"darwin", "x64"}, []string{"macosx_13_0_x86_64"}},
+	{"windows", "amd64", "windows-x64", [2]string{"win32", "x64"}, []string{"win_amd64"}},
 }
 
 func (t target) name() string { return app.Name + "-" + t.node[0] + "-" + t.node[1] }
@@ -75,10 +80,14 @@ func release(folder string) error {
 		output["npm/"+t.name()+"-"+app.Version+".tgz"] = npmProgram(t, program, licenses)
 		output["pypi/"+wheelName(t)] = wheel(t, program, readme, licenses)
 
-		archive := app.Name + "-" + app.Version + "-" + t.node[0] + "-" + t.node[1]
-		contents := tarball(archive, append([]file{program, {name: "README.md", contents: readme}}, licenses...))
-		output["github/"+archive+".tar.gz"] = contents
-		fmt.Fprintf(&sums, "%s  %s.tar.gz\n", sum(contents), archive)
+		name := app.Name + "-" + app.Version + "-" + t.label
+		files := append([]file{program, {name: "README.md", contents: readme}}, licenses...)
+		archive, contents := name+".tar.gz", tarball(name, files)
+		if t.goos == "windows" {
+			archive, contents = name+".zip", zipped(name, files)
+		}
+		output["github/"+archive] = contents
+		fmt.Fprintf(&sums, "%s  %s\n", sum(contents), archive)
 	}
 	output["github/SHA256SUMS"] = []byte(sums.String())
 
@@ -105,7 +114,11 @@ func build(t target) (file, error) {
 		return file{}, err
 	}
 	defer os.RemoveAll(folder)
-	path := filepath.Join(folder, app.Name)
+	name := app.Name
+	if t.goos == "windows" {
+		name += ".exe"
+	}
+	path := filepath.Join(folder, name)
 	command := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", path, strings.TrimPrefix(repository, "https://"))
 	command.Env = append(os.Environ(), "GOOS="+t.goos, "GOARCH="+t.goarch, "CGO_ENABLED=0", "GOFLAGS=", "GOAMD64=v1", "GOARM64=v8.0")
 	command.Stderr = os.Stderr
@@ -113,7 +126,7 @@ func build(t target) (file, error) {
 		return file{}, fmt.Errorf("building for %s/%s: %w", t.goos, t.goarch, err)
 	}
 	contents, err := os.ReadFile(path)
-	return file{name: app.Name, contents: contents, isProgram: true}, err
+	return file{name: name, contents: contents, isProgram: true}, err
 }
 
 // absoluteLinks makes the README's links to other files work outside the

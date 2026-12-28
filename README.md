@@ -55,28 +55,45 @@ Checked on 2026-12-26.
 
 You need Linux, Windows or macOS, and Firefox 153 or newer from Mozilla. Ubuntu's own Firefox is a Snap, which has only had a short test. [Mozilla's instructions](https://support.mozilla.org/en-US/kb/install-firefox-linux) show how to install its `.deb` package instead.
 
-1. On Linux, download the program from the [releases page](https://github.com/cjfreeze/agent-mcp-for-firefox/releases), compare its checksum, and unpack it. You need `curl`; on Ubuntu: `sudo apt install curl`.
+1. Download the program, compare its checksum, unpack it and set it up. Every version is on the [releases page](https://github.com/cjfreeze/agent-mcp-for-firefox/releases).
+
+   **Linux.** You need `curl`; on Ubuntu: `sudo apt install curl`.
 
    ```sh
    name=agent-mcp-for-firefox-0.1.0-linux-x64
    from=https://github.com/cjfreeze/agent-mcp-for-firefox/releases/download/v0.1.0
    curl -fL -O "$from/$name.tar.gz" -O "$from/SHA256SUMS"
-   sha256sum --check --ignore-missing SHA256SUMS && tar -xzf "$name.tar.gz"
+   sha256sum --check --ignore-missing SHA256SUMS && tar -xzf "$name.tar.gz" && "$name/agent-mcp-for-firefox" setup
    ```
 
    This is for x86-64. For arm64, write `linux-arm64` in the first line; that program is not tested.
 
-   On macOS and Windows, there is no finished program yet. Install it with [Go](https://go.dev/dl/) 1.27 or newer, which works on Linux too: run `go install github.com/cjfreeze/agent-mcp-for-firefox@latest`. Go puts the program in `~/go/bin`, on Windows in `%USERPROFILE%\go\bin`.
-
-2. Set it up, in the same terminal:
+   **macOS** 13 or newer, in Terminal:
 
    ```sh
-   "$name/agent-mcp-for-firefox" setup
+   name=agent-mcp-for-firefox-0.1.0-macos-arm64
+   from=https://github.com/cjfreeze/agent-mcp-for-firefox/releases/download/v0.1.0
+   curl -fL -O "$from/$name.tar.gz" -O "$from/SHA256SUMS"
+   shasum -a 256 --check --ignore-missing SHA256SUMS && tar -xzf "$name.tar.gz" && "$name/agent-mcp-for-firefox" setup
    ```
 
-   After `go install`, that is `~/go/bin/agent-mcp-for-firefox setup`.
+   This is for Apple silicon. For an Intel Mac, write `macos-x64` in the first line; that program is not tested.
 
-   If there is more than one Firefox or profile, setup lets you choose. It lists what it will write before it starts. Copying the script needs administrator rights; nothing else does. On Linux it goes to `/etc/firefox`, which every Firefox on the computer reads, and on Windows and macOS into Firefox's own folder. A Firefox loads only one AutoConfig script. If setup finds one that ours would replace, it stops and changes nothing.
+   **Windows** on x86-64, in PowerShell:
+
+   ```powershell
+   $name = "agent-mcp-for-firefox-0.1.0-windows-x64"
+   $from = "https://github.com/cjfreeze/agent-mcp-for-firefox/releases/download/v0.1.0"
+   curl.exe -fL -O "$from/$name.zip" -O "$from/SHA256SUMS"
+   $sum = (certutil -hashfile "$name.zip" SHA256)[1]
+   if (Select-String -Quiet $sum SHA256SUMS) { tar.exe -xf "$name.zip"; & ".\$name\agent-mcp-for-firefox.exe" setup } else { "The checksum is wrong." }
+   ```
+
+   The programs aren't signed. If you download them with a browser instead, macOS or Windows may refuse to start them.
+
+2. Answer setup's questions. It lists what it will write before it starts, and lets you choose if there is more than one Firefox or profile.
+
+   Copying the script needs administrator rights; nothing else does. On Linux it goes to `/etc/firefox`, which every Firefox on the computer reads, and on Windows and macOS into Firefox's own folder. The Windows prompt names an unknown publisher, because the program isn't signed. A Firefox loads only one AutoConfig script. If setup finds one that ours would replace, it stops and changes nothing.
 
    Setup also puts a copy of the program in `~/.local/share/agent-mcp-for-firefox` (or in the same folder of `XDG_DATA_HOME` if that is set), on macOS in `~/Library/Application Support/agent-mcp-for-firefox` and on Windows in `%LOCALAPPDATA%\agent-mcp-for-firefox`. Everything uses that copy from then on, so you can delete the download.
 
@@ -100,21 +117,17 @@ You need Linux, Windows or macOS, and Firefox 153 or newer from Mozilla. Ubuntu'
    }
    ```
 
-These commands are for Linux. On macOS, the program is in `~/Library/Application\ Support/agent-mcp-for-firefox`, and on Windows in `%LOCALAPPDATA%\agent-mcp-for-firefox`.
-
 **Check:** this looks at every piece and says how to fix what doesn't work.
 
-```sh
-~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox status
-```
+| | |
+|---|---|
+| Linux | `~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox status` |
+| macOS | `~/Library/Application\ Support/agent-mcp-for-firefox/agent-mcp-for-firefox status` |
+| Windows | `& "$env:LOCALAPPDATA\agent-mcp-for-firefox\agent-mcp-for-firefox.exe" status` |
 
 **Update:** download the new version, run its setup in the same way, and restart Firefox. Your settings and the token stay.
 
-**Remove:** this removes everything that setup added, turns off the service, and asks about files that were changed since, such as your settings. Your profile and its data stay.
-
-```sh
-~/.local/share/agent-mcp-for-firefox/agent-mcp-for-firefox uninstall
-```
+**Remove:** run the same command with `uninstall` instead of `status`. It removes everything that setup added, turns off the service, and asks about files that were changed since, such as your settings. Your profile and its data stay.
 
 ## Settings
 
@@ -188,7 +201,7 @@ Both ways work only on HTTPS pages and on this computer's own, and never submit 
 
 ## For agents
 
-Get the program as in step 1 of [Install](#install). Then, on Linux:
+Get the program as in step 1 of [Install](#install), with these options for setup. The paths are for Linux; [Install](#install) has the others.
 
 ```sh
 # If it finds several: add --firefox FOLDER, --profile FOLDER.

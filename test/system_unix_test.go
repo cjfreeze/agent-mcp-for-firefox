@@ -57,7 +57,12 @@ func TestSetupAsks(t *testing.T) {
 		"[Profile0]\nName=main\nIsRelative=1\nPath=main\n[Profile1]\nName=second\nIsRelative=1\nPath=second\n", 0o600)
 	answer := func(command, answers string) string {
 		terminal := c.inTerminal(append([]string{program}, strings.Fields(command)...)...)
-		terminal.Stdin = strings.NewReader(answers)
+		input, writer, err := os.Pipe()
+		check(t, err)
+		defer input.Close()
+		defer writer.Close() // Not earlier: on macOS, script passes on the end of its input before the input.
+		writer.WriteString(answers)
+		terminal.Stdin = input
 		output, _ := terminal.CombinedOutput()
 		return string(output)
 	}
@@ -511,7 +516,9 @@ func TestCopyCannotBeWritten(t *testing.T) {
 	for _, shared := range []string{folder, filepath.Dir(folder)} {
 		check(t, os.MkdirAll(folder, 0o755))
 		check(t, os.Chmod(shared, 0o777))
-		c.refuses("other users can change "+shared, setup...)
+		real, err := filepath.EvalSymlinks(shared) // On macOS, the folder for temporary files is behind a link.
+		check(t, err)
+		c.refuses("other users can change "+real, setup...)
 		check(t, os.Chmod(shared, 0o755))
 	}
 

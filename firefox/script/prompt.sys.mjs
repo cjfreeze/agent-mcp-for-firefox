@@ -36,21 +36,25 @@ config.onChange(() => {
 
 async function show(tab, host, isPage, answered, resolve) {
   const box = tab.documentGlobal.gNotificationBox;
+  let isAnswered = false;
+  // The bar goes away right after a click, before the answer is saved.
+  const giveUp = () => isAnswered || resolve();
   const answer = (label, accessKey, action) => ({
     label,
     accessKey,
     callback: () => {
+      isAnswered = true;
       Promise.resolve(action()).catch(console.error).finally(resolve);
     },
   });
-  const timer = setTimeout(resolve, ANSWER_TIME);
+  const timer = setTimeout(giveUp, ANSWER_TIME);
   tab.addEventListener("TabClose", resolve, { once: true });
   const bar = await box.appendNotification(
     `${NAME}-permission`,
     {
       label: `${DISPLAY_NAME}: your agent wants to use ${host}. “Allow once” lasts until this tab leaves the site.`,
       priority: box.PRIORITY_WARNING_HIGH,
-      eventCallback: (event) => event !== "removed" && resolve(),
+      eventCallback: giveUp,
     },
     [
       answer("Allow once", "o", () => allowOnce(tab, host, isPage)),

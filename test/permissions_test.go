@@ -175,6 +175,15 @@ func TestQuestion(t *testing.T) {
 	// It lasts until the page leaves the site.
 	tab := args{"tab": page.Tab, "address": s.url("one.test", "/other")}
 	b.succeeds(b.call("navigate", tab))
+	b.js(`
+		const { config } = ChromeUtils.importESModule("chrome://agent-mcp-for-firefox/content/config.sys.mjs");
+		const files = Cu.getGlobalForObject(config).IOUtils;
+		const { move } = files;
+		files.move = async (...paths) => {
+			await new Promise((resolve) => setTimeout(resolve, 2000)); // As on a slow disk.
+			await move.apply(files, paths);
+		};
+	`)
 	leaving := b.later("navigate", args{"tab": page.Tab, "address": s.url("two.test", "/plain")})
 	b.answer("Always allow")
 	b.succeeds(<-leaving)

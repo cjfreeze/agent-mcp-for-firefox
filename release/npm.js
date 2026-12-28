@@ -31,7 +31,7 @@ function find(dependency) {
   if (other !== version) {
     return fail(`this is version ${version}, but ${dependency} is version ${other}. Install ${name} again`);
   }
-  return join(found, name);
+  return join(found, process.platform === "win32" ? `${name}.exe` : name);
 }
 
 function fail(reason) {

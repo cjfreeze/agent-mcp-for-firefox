@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
+	"path"
 	"time"
 )
 
@@ -52,11 +53,11 @@ func tarball(folder string, files []file) []byte {
 	return buffer.Bytes()
 }
 
-func zipped(files []file) []byte {
+func zipped(folder string, files []file) []byte {
 	var buffer bytes.Buffer
 	archive := zip.NewWriter(&buffer)
 	for _, f := range files {
-		header := &zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: modified}
+		header := &zip.FileHeader{Name: path.Join(folder, f.name), Method: zip.Deflate, Modified: modified}
 		header.SetMode(f.mode())
 		entry, err := archive.CreateHeader(header)
 		must(err)
