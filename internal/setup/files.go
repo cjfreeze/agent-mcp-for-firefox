@@ -18,7 +18,11 @@ import (
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
 
-const autoConfigFile = "defaults/pref/" + app.Name + ".js"
+// Firefox doesn't start if the first of these is there without the second.
+const (
+	autoConfigFile = "defaults/pref/" + app.Name + ".js"
+	configFile     = app.Name + ".cfg"
+)
 
 // differentFiles names the files of this version that are missing or different.
 func differentFiles(folder string) []string {
@@ -149,8 +153,10 @@ func changeFilesHere(folder string, write bool, remove []string) error {
 				return err
 			}
 		}
-		for name, contents := range files {
-			if err := root.WriteFile(name, contents, 0o644); err != nil {
+		names := autoConfigFirst(slices.Sorted(maps.Keys(files)))
+		slices.Reverse(names)
+		for _, name := range names {
+			if err := root.WriteFile(name, files[name], 0o644); err != nil {
 				return err
 			}
 			if err := root.Chmod(name, 0o644); err != nil {
@@ -158,7 +164,7 @@ func changeFilesHere(folder string, write bool, remove []string) error {
 			}
 		}
 	}
-	for _, name := range remove {
+	for _, name := range autoConfigFirst(remove) {
 		removeOne := root.Remove
 		if name == "." {
 			root.Close() // Windows doesn't remove a folder that is open.
@@ -172,8 +178,17 @@ func changeFilesHere(folder string, write bool, remove []string) error {
 	return nil
 }
 
+// autoConfigFirst puts autoConfigFile, if it is there, before the other names.
+func autoConfigFirst(names []string) []string {
+	i := slices.Index(names, autoConfigFile)
+	if i < 0 {
+		return names
+	}
+	return append([]string{autoConfigFile}, slices.Delete(slices.Clone(names), i, i+1)...)
+}
+
 func isOurs(name string) bool {
-	return name == app.Name+".cfg" || name == autoConfigFile ||
+	return name == configFile || name == autoConfigFile ||
 		strings.HasPrefix(name, app.Name+"/") && path.Clean(name) == name && !strings.Contains(name, `\`)
 }
 

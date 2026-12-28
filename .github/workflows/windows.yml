@@ -40,10 +40,11 @@ jobs:
         env:
           FIREFOX: ${{ runner.temp }}\firefox\core\firefox.exe
         run: go test -count=1 -timeout 25m ./test
-      # Firefox adds itself to the Start menu and the taskbar. A test profile must not do that.
-      - name: Check that Firefox made no shortcuts
+      # Firefox adds itself to the Start menu, the taskbar and the programs that start at login. A test profile must not do that.
+      - name: Check that Firefox made no shortcuts or startup entry
         if: ${{ !cancelled() }}
         run: |
           shortcuts=$(find "$APPDATA/Microsoft" -name '*.lnk' -newer go.mod)
           echo "$shortcuts"
           test -z "$shortcuts"
+          ! reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' | grep os-autostart

@@ -160,7 +160,7 @@ func (s *Service) listening() netip.AddrPort {
 
 // listen opens an address, and closes the one from before if there is one.
 func (s *Service) listen(address netip.AddrPort) error {
-	listener, err := net.Listen("tcp", address.String())
+	listener, err := Listen(address)
 	if err != nil {
 		return DescribeListenError(err, address, "port")
 	}
@@ -206,7 +206,7 @@ func (s *Service) listenForLinks(port uint16) error {
 		return nil
 	}
 	address := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), port)
-	listener, err := net.Listen("tcp", address.String())
+	listener, err := Listen(address)
 	if err != nil {
 		return DescribeListenError(err, address, "link_port")
 	}

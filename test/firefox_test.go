@@ -52,6 +52,7 @@ func TestMain(m *testing.M) {
 			err = install()
 		}
 		if err == nil {
+			defer removeConfigFiles()
 			build := exec.Command("go", "build", "-o", program, "..")
 			build.Stderr = os.Stderr
 			err = build.Run()
@@ -141,6 +142,7 @@ func start(t *testing.T, settings string) *browser {
 
 // On Windows, a new profile would otherwise point the user's Start menu at this
 // Firefox: bypassAutoTriggerActions, privateWindowSeparation and customIcon.
+// On Windows and macOS, it could also start at login: windowsLaunchOnLogin.
 const preferences = `
 user_pref("marionette.port", 0);
 user_pref("app.update.disabledForTesting", true);
@@ -152,6 +154,7 @@ user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.shell.customIcon.enabled", false);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
 user_pref("browser.startup.page", 0);
+user_pref("browser.startup.windowsLaunchOnLogin.alreadyApplied", true);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("network.dns.localDomains", "one.test,two.test,sub.two.test,challenges.cloudflare.com");
 user_pref("network.stricttransportsecurity.preloadlist", false);

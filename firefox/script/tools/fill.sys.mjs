@@ -58,8 +58,13 @@ export const fillCard = {
         throw new ToolError("Firefox has no card with this id. Use list_cards.");
       }
       await pages.ask(call, frame, "find-card-fields", { target });
-      await signIn(call);
-      const number = await call.wait(decryptNumber(card));
+      // In turn, because decrypting would also wait for the sign-in of another call.
+      const number = await call.waitForUser(
+        call.inTurn(lazy.OSKeyStore, async () => {
+          await signIn(call);
+          return call.wait(decryptNumber(card));
+        }),
+      );
       const details = Object.entries(card).filter(([key]) => /^cc-(?!number|csc)/.test(key));
       return JSON.stringify(
         await fill(call, frame, "fill-card", { target, card: { ...Object.fromEntries(details), "cc-number": number } }),
@@ -139,12 +144,25 @@ async function signIn(call) {
     AppConstants.platform === "macosx" // The system puts "Firefox is trying to" before it.
       ? "let your agent fill a saved card"
       : `${DISPLAY_NAME}: your agent wants to fill a saved card.`;
+  // While a sign-in is open, Firefox gives its answer to everyone who asks for
+  // one. The user has to agree to this card on this site, so wait for the next.
+  while (isSigningIn()) {
+    await call.waitForUser(lazy.OSKeyStore.ensureLoggedIn(false));
+  }
   const signedIn = lazy.OSKeyStore.ensureLoggedIn(message, DISPLAY_NAME, call.tab.documentGlobal);
   // A refusal is an answer here, not an error.
   if (!(await call.waitForUser(signedIn)).authenticated) {
     throw new ToolError("The user didn't sign in to unlock the card.", "locked");
   }
   call.recheck();
+}
+
+function isSigningIn() {
+  const { isUIBusy } = lazy.OSKeyStore;
+  if (typeof isUIBusy !== "boolean") {
+    throw new ToolError(`${DISPLAY_NAME} can't ask for a sign-in in this version of Firefox. Look for an update.`);
+  }
+  return isUIBusy;
 }
 
 /** Firefox keeps this preference locked, which hides its value. */

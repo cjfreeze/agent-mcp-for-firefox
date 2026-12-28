@@ -12,9 +12,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cjfreeze/agent-mcp-for-firefox/firefox"
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
 )
+
+const autoConfigFile = "defaults/pref/" + app.Name + ".js"
 
 // computer is a home folder with one used profile, and no trace of this program.
 type computer struct {
@@ -40,6 +43,13 @@ func (c *computer) addProfile(name string) string {
 	folder := filepath.Join(profilesIn(c.home), name)
 	c.write(filepath.Join(folder, "user.js"), preferences, 0o600)
 	c.write(filepath.Join(folder, "compatibility.ini"), "[Compatibility]\nLastPlatformDir="+programFolder+"\n", 0o600)
+	return folder
+}
+
+// addFirefox makes a folder that looks like Firefox's program folder.
+func (c *computer) addFirefox(folder, name, version string) string {
+	folder = filepath.Join(c.home, folder)
+	c.write(filepath.Join(folder, "application.ini"), "[App]\nName="+name+"\nVersion="+version+"\n", 0o644)
 	return folder
 }
 
@@ -273,8 +283,13 @@ func TestInstall(t *testing.T) {
 	}
 	second.stopFirefox()
 
-	c.uninstall("--remove-changed")
+	if output := c.uninstall("--remove-changed"); strings.Contains(output, " stays") {
+		t.Errorf("uninstall printed:\n%s", output)
+	}
 	for path := range c.files() {
+		if strings.Contains(path, app.Name+"-removed-") {
+			continue // Windows doesn't delete a running program.
+		}
 		if _, before := clean[path]; !before && (strings.HasPrefix(path, configFolder) || strings.Contains(path, app.Name)) {
 			t.Errorf("uninstall left %s", path)
 		}
@@ -298,20 +313,15 @@ func TestSetupRefuses(t *testing.T) {
 	c.refuses(foreign, setup(firefoxPath)...)
 	check(t, os.Remove(foreign))
 
-	fake := func(folder, name, version string) string {
-		folder = filepath.Join(c.home, folder)
-		c.write(filepath.Join(folder, "application.ini"), "[App]\nName="+name+"\nVersion="+version+"\n", 0o644)
-		return folder
-	}
-	other := fake("other", "Firefox", "162.0")
+	other := c.addFirefox("other", "Firefox", "162.0")
 	foreign = filepath.Join(other, "defaults/pref/other.js")
 	c.write(foreign, `pref("general.config.filename", "other.cfg");`, 0o644)
 	c.refuses(foreign, setup(other)...)
 
-	c.refuses("too old", setup(fake("old", "Firefox", "115.47.0"))...)
-	c.refuses("Flatpak", setup(fake("flatpak/firefox", "Firefox", "162.0"))...)
-	c.refuses("a temporary copy", setup(fake("AppTranslocation/firefox", "Firefox", "162.0"))...)
-	c.refuses("not the program folder", setup(fake("fork", "Forkfox", "162.0"))...)
+	c.refuses("too old", setup(c.addFirefox("old", "Firefox", "115.47.0"))...)
+	c.refuses("Flatpak", setup(c.addFirefox("flatpak/firefox", "Firefox", "162.0"))...)
+	c.refuses("a temporary copy", setup(c.addFirefox("AppTranslocation/firefox", "Firefox", "162.0"))...)
+	c.refuses("not the program folder", setup(c.addFirefox("fork", "Forkfox", "162.0"))...)
 	c.refuses("not a profile", append(setup(firefoxPath), "--profile", c.home)...)
 
 	second := c.addProfile("second")
@@ -358,6 +368,23 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 		}
 		if _, err := os.Stat(string(state.InProfile(c.profile))); err == nil {
 			t.Error("uninstall left the program's folder in the profile")
+		}
+	})
+	t.Run("edited AutoConfig file", func(t *testing.T) {
+		c := newComputer(t)
+		c.setup()
+		path, needed := filepath.Join(configFolder, autoConfigFile), filepath.Join(configFolder, app.Name+".cfg")
+		edited := string(firefox.Files()[autoConfigFile]) + "// mine\n"
+		c.write(path, edited, 0o644)
+		if output := c.uninstall(); !strings.Contains(output, needed+" stays") || strings.Contains(output, "didn't create") {
+			t.Errorf("uninstall printed:\n%s", output)
+		}
+		want := map[string]string{path: edited, needed: string(firefox.Files()[app.Name+".cfg"])}
+		if left := filesIn(c.files(), configFolder); !maps.Equal(left, want) {
+			t.Errorf("uninstall left %v", slices.Collect(maps.Keys(left)))
+		}
+		if c.startFirefox(c.profile).hasButton() {
+			t.Error("the script still runs")
 		}
 	})
 	t.Run("empty folders", func(t *testing.T) {
@@ -428,6 +455,32 @@ func TestOnlyOwnFilesAreRemoved(t *testing.T) {
 		c.write(path, "// mine", 0o644)
 		c.refuses(path, "setup", "--yes")
 	})
+}
+
+// Firefox doesn't start if the AutoConfig file is there without the .cfg.
+func TestInterruptedFiles(t *testing.T) {
+	change := func(folder string, args ...string) {
+		t.Helper()
+		if output, err := exec.Command(program, append([]string{"system-files", "--folder", folder}, args...)...).CombinedOutput(); err == nil {
+			t.Fatalf("%v didn't fail:\n%s", args, output)
+		}
+	}
+	for range 5 {
+		folder := t.TempDir()
+		check(t, os.MkdirAll(filepath.Join(folder, app.Name+".cfg", "in the way"), 0o755))
+		change(folder, "--write=true")
+		if _, err := os.Stat(filepath.Join(folder, autoConfigFile)); err == nil {
+			t.Fatal("the AutoConfig file is there without the .cfg")
+		}
+	}
+
+	folder := t.TempDir()
+	check(t, exec.Command(program, "system-files", "--folder", folder, "--write=true").Run())
+	keepFromRemoval(t, filepath.Join(folder, autoConfigFile))
+	change(folder, app.Name+".cfg", autoConfigFile)
+	if _, err := os.Stat(filepath.Join(folder, app.Name+".cfg")); err != nil {
+		t.Errorf("the .cfg is gone, but not the AutoConfig file: %v", err)
+	}
 }
 
 func TestInterruptedMove(t *testing.T) {

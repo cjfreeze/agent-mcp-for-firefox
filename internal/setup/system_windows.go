@@ -129,8 +129,12 @@ func elevate(path string, args []string) error {
 	const start = `$ErrorActionPreference = 'Stop'
 $process = Start-Process -FilePath $env:ELEVATE_PROGRAM -ArgumentList $env:ELEVATE_ARGUMENTS -Verb RunAs -WindowStyle Hidden -Wait -PassThru
 exit $process.ExitCode`
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
 	arguments := windows.ComposeCommandLine(args)
-	command := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", start)
+	command := exec.Command(filepath.Join(system, `WindowsPowerShell\v1.0\powershell.exe`), "-NoProfile", "-NonInteractive", "-Command", start)
 	command.Env = append(os.Environ(), "ELEVATE_PROGRAM="+path, "ELEVATE_ARGUMENTS="+arguments)
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("this step needs administrator rights (%w). Open a Command Prompt with \"Run as administrator\", "+
@@ -149,16 +153,20 @@ func replaceProgram(from, to string, dir state.Dir) error {
 }
 
 // deleteProgram moves this program away if it is the one to delete. Windows
-// allows that while it runs, but not deleting it.
+// allows that while it runs, but not deleting it or moving it to another drive.
 func deleteProgram(path string) error {
 	if !program.IsCopy(path) {
 		return os.Remove(path)
 	}
-	moved := filepath.Join(os.TempDir(), filepath.Base(path))
-	if err := os.Rename(path, moved); err != nil {
+	folder, err := os.MkdirTemp(filepath.Dir(filepath.Dir(path)), app.Name+"-removed-")
+	if err != nil {
 		return err
 	}
-	fmt.Printf("Windows can't delete a program while it runs, so %s was moved to %s.\n", path, moved)
+	if err := os.Rename(path, filepath.Join(folder, filepath.Base(path))); err != nil {
+		os.Remove(folder)
+		return err
+	}
+	fmt.Printf("Windows can't delete a program while it runs, so it was moved to %s. You can delete that folder.\n", folder)
 	return nil
 }
 

@@ -82,15 +82,25 @@ func TestUpload(t *testing.T) {
 	b.configure("full_access = on")
 	b.succeeds(p.try("upload_file", args{"element": field, "path": outside}))
 	b.fails(p.try("upload_file", args{"element": field, "path": b.dir.Token()}), "There is no file")
+	b.cacheIn(folder)
+	b.fails(p.try("upload_file", args{"element": field, "path": inside}), "There is no file")
+	b.cacheIn(unreachable(t))
+	b.fails(p.try("upload_file", args{"element": field, "path": outside}), "There is no file")
+	b.cacheIn(filepath.Join(parent, "missing"))
+	b.succeeds(p.try("upload_file", args{"element": field, "path": outside}))
+	if opened := b.opened(); opened != "" {
+		t.Errorf("Firefox opened %s", opened)
+	}
+}
+
+// cacheIn changes where Firefox says that it keeps cached pages.
+func (b *browser) cacheIn(folder string) {
+	b.Helper()
 	b.js(`
 		const { FileUtils } = ChromeUtils.importESModule("resource://gre/modules/FileUtils.sys.mjs");
 		Services.dirsvc.undefine("ProfLD");
 		Services.dirsvc.set("ProfLD", new FileUtils.File(args[0]));
 	`, folder)
-	b.fails(p.try("upload_file", args{"element": field, "path": inside}), "There is no file")
-	if opened := b.opened(); opened != "" {
-		t.Errorf("Firefox opened %s", opened)
-	}
 }
 
 func quote(text string) string {

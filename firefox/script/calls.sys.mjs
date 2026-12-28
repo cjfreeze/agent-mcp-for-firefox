@@ -16,7 +16,7 @@ const TOTAL_TIME = 120_000; // including time spent waiting for the user
 const UNCONFIRMED = " Unconfirmed: the action may have happened. Look at the page before trying again.";
 
 const running = new Map(); // id -> Call
-const queues = new WeakMap(); // tab key -> the last action in that tab
+const queues = new WeakMap(); // key -> the last action in its queue
 
 /** One running tool call: its time limit, its permissions and its log entry. */
 export class Call {
@@ -153,17 +153,26 @@ export class Call {
   }
 
   /** Runs one action at a time in each tab. */
-  async exclusively(action) {
-    const key = tabs.key(this.tab);
+  exclusively(action) {
+    return this.inTurn(tabs.key(this.tab), async () => {
+      this.isActing = true;
+      try {
+        return await action();
+      } finally {
+        this.isActing = false;
+      }
+    });
+  }
+
+  /** Runs one action at a time for each key, which is an object. */
+  async inTurn(key, action) {
     const before = queues.get(key);
     const { promise, resolve } = Promise.withResolvers();
     queues.set(key, promise);
     try {
       await this.wait(before);
-      this.isActing = true;
       return await action();
     } finally {
-      this.isActing = false;
       // Keep the queue in order even if this call gave up while waiting.
       Promise.resolve(before).then(resolve);
     }

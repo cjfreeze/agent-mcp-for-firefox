@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -76,6 +75,13 @@ func Setup(args []string) error {
 	}
 
 	record := old
+	previous, next := configFolder(old.Firefox), configFolder(chosen.folder)
+	if old.Firefox != "" && previous != next && !sameFolder(previous, next) {
+		if unchanged, changed := compare(previous, slices.Collect(maps.Keys(old.Files)), old.Files, nil); len(unchanged)+len(changed) > 0 {
+			return fmt.Errorf("the script is still in %s. To use another Firefox, run uninstall first. Nothing was changed", previous)
+		}
+		record.Files, record.Folders = nil, nil
+	}
 	record.Profile, record.Firefox = profile.folder, chosen.folder
 	if record.Program.Path == "" {
 		if record.Program.Path, err = programPath(); err != nil {
@@ -220,10 +226,10 @@ func explain(record state.Record) error {
   %s
   %s (%d files)
       The script that Firefox runs. Firefox loads such scripts only from its own
-      folders, so this step needs %s. It reaches every user
+      folders, so this step may need %s. It reaches every user
       and every Firefox that reads this folder. Each loads only one such script.
       Ours does nothing outside the profile above.
-`, filepath.Join(folder, autoConfigFile), filepath.Join(folder, app.Name+".cfg"),
+`, filepath.Join(folder, autoConfigFile), filepath.Join(folder, configFile),
 			filepath.Join(folder, app.Name)+string(filepath.Separator), len(firefox.Files())-2, needed)
 	}
 	fmt.Printf("  %s\n      A copy of this program, which everything uses from then on.\n", record.Program.Path)
@@ -260,11 +266,26 @@ func filesInTheWay(record state.Record) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	contents, err := readAutostart(path)
-	if err == nil && state.Hash(contents) != record.Autostart && !bytes.Equal(contents, autostartEntry(record.Program.Path)) {
+	contents, err := findAutostart(path)
+	if err != nil {
+		return nil, err
+	}
+	if contents != nil && state.Hash(contents) != record.Autostart && !bytes.Equal(contents, autostartEntry(record.Program.Path)) {
 		paths = append(paths, path)
 	}
 	return paths, nil
+}
+
+// findAutostart reads the entry that starts the service, or returns nil if there is none.
+func findAutostart(path string) ([]byte, error) {
+	contents, err := readAutostart(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("can't read %s: %w", path, err)
+	}
+	return contents, nil
 }
 
 // isFree reports whether nothing is at a path, or only an empty folder.
@@ -298,6 +319,9 @@ func writeOwnFiles(record *state.Record) error {
 	if err := os.MkdirAll(string(dir), 0o700); err != nil {
 		return err
 	}
+	if err := makePrivate(string(dir)); err != nil {
+		return err
+	}
 	if record.ProfileFiles == nil {
 		record.ProfileFiles = map[string]string{}
 	}
@@ -326,7 +350,7 @@ func writeOwnFiles(record *state.Record) error {
 			return err
 		}
 	}
-	for _, path := range []string{string(dir), dir.Config(), dir.Token(), dir.LinkKey()} {
+	for _, path := range []string{dir.Config(), dir.Token(), dir.LinkKey()} {
 		if err := makePrivate(path); err != nil {
 			return err
 		}
@@ -396,7 +420,11 @@ func runService(record *state.Record) error {
 		return err
 	}
 	contents := autostartEntry(record.Program.Path)
-	if existing, _ := readAutostart(path); !bytes.Equal(existing, contents) {
+	existing, err := findAutostart(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(existing, contents) {
 		record.Autostart = state.Hash(contents)
 		if err := record.Save(); err != nil {
 			return err
@@ -444,7 +472,7 @@ func whyNotRunning(dir state.Dir, err error) error {
 	}
 	loopback := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), settings.LinkPort)
 	for setting, address := range map[string]netip.AddrPort{"port": settings.AddrPort(), "link_port": loopback} {
-		listener, listenErr := net.Listen("tcp", address.String())
+		listener, listenErr := service.Listen(address)
 		if listenErr != nil {
 			return service.DescribeListenError(listenErr, address, setting)
 		}

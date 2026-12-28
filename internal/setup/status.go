@@ -170,8 +170,11 @@ func autostartPiece(copied state.Program, isRunning bool) piece {
 		return broken(p, err.Error(), "")
 	}
 	p.Detail = path
-	contents, err := readAutostart(path)
+	contents, err := findAutostart(path)
 	if err != nil {
+		return broken(p, err.Error(), "")
+	}
+	if contents == nil {
 		return broken(p, path+" is missing", runSetup())
 	}
 	if string(contents) != string(autostartEntry(copied.Path)) {

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -75,6 +76,39 @@ func (b *browser) signIn(answer string) {
 		Services.prefs.getDefaultBranch("").setBoolPref(name, args[0] !== "turned off");
 		Services.prefs.lockPref(name);
 	`, answer)
+}
+
+// ownSignIn goes back to Firefox's own code after signIn, and replaces only the
+// system's dialog.
+func (b *browser) ownSignIn() {
+	b.Helper()
+	b.signIn("accepted")
+	b.js(`
+		const { OSKeyStore } = ChromeUtils.importESModule("resource://gre/modules/OSKeyStore.sys.mjs");
+		OSKeyStore.ensureLoggedIn = OSKeyStore.original;
+		OSKeyStore.dialogs = [];
+		const dialog = {
+			QueryInterface: ChromeUtils.generateQI(["nsIOSReauthenticator"]),
+			asyncReauthenticateUser: () => new Promise((resolve) => OSKeyStore.dialogs.push(resolve)),
+		};
+		Components.manager.QueryInterface(Ci.nsIComponentRegistrar).registerFactory(
+			Services.uuid.generateUUID(), "", "@mozilla.org/security/osreauthenticator;1",
+			{ QueryInterface: ChromeUtils.generateQI(["nsIFactory"]), createInstance: (iid) => dialog.QueryInterface(iid) },
+		);
+	`)
+}
+
+// openDialogs returns how many sign-ins are open.
+func (b *browser) openDialogs() string {
+	b.Helper()
+	return b.js(`return ChromeUtils.importESModule("resource://gre/modules/OSKeyStore.sys.mjs").OSKeyStore.dialogs.length`)
+}
+
+// answerDialog waits for a sign-in and answers it.
+func (b *browser) answerDialog(accept bool) {
+	b.Helper()
+	b.eventually("a sign-in", func() bool { return b.openDialogs() == "1" })
+	b.js(`ChromeUtils.importESModule("resource://gre/modules/OSKeyStore.sys.mjs").OSKeyStore.dialogs.shift()([args[0]])`, accept)
 }
 
 // card returns the id of the only saved card.
@@ -275,6 +309,42 @@ func TestCardNeedsSignIn(t *testing.T) {
 }
 
 // If a copy of a short value were hidden, an agent could try values until one is.
+func TestEachCardNeedsItsOwnSignIn(t *testing.T) {
+	s := startSites(t)
+	b := start(t, secretsOn)
+	b.saveCard()
+	card := b.card()
+	b.ownSignIn()
+	later := func(p *page) <-chan result {
+		done := b.later("fill_card", args{"tab": p.tab, "card": card})
+		time.Sleep(500 * time.Millisecond) // until it waits
+		return done
+	}
+
+	one, two := b.page(s.url("localhost", "/pay")), b.page(s.url("127.0.0.1", "/pay"))
+	first, second := later(one), later(two)
+	b.answerDialog(true)
+	b.answerDialog(false)
+	b.succeeds(<-first)
+	b.fails(<-second, "didn't sign in")
+	if one.valueOf("number") != cardNumber || two.valueOf("number") != "" {
+		t.Error("the wrong form holds the card")
+	}
+
+	b.js(`ChromeUtils.importESModule("resource://gre/modules/OSKeyStore.sys.mjs").OSKeyStore.ensureLoggedIn("for Firefox itself")`)
+	second = later(two)
+	b.answerDialog(true)
+	b.answerDialog(false)
+	b.fails(<-second, "didn't sign in")
+
+	b.js(`Object.defineProperty(ChromeUtils.importESModule("resource://gre/modules/OSKeyStore.sys.mjs").OSKeyStore, "isUIBusy", { value: undefined })`)
+	b.fails(two.try("fill_card", args{"card": card}), "can't ask for a sign-in")
+	if two.valueOf("number") != "" || b.openDialogs() != "0" {
+		t.Error("the card was filled without a sign-in of its own")
+	}
+	b.keepsSecrets()
+}
+
 func TestShortFilledValuesCannotBeGuessed(t *testing.T) {
 	s := startSites(t)
 	b := start(t, secretsOn)

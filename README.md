@@ -86,14 +86,14 @@ You need Linux, Windows or macOS, and Firefox 153 or newer from Mozilla. Ubuntu'
    $from = "https://github.com/cjfreeze/agent-mcp-for-firefox/releases/download/v0.1.0"
    curl.exe -fL -O "$from/$name.zip" -O "$from/SHA256SUMS"
    $sum = (certutil -hashfile "$name.zip" SHA256)[1]
-   if (Select-String -Quiet $sum SHA256SUMS) { tar.exe -xf "$name.zip"; & ".\$name\agent-mcp-for-firefox.exe" setup } else { "The checksum is wrong." }
+   if (Select-String -Quiet $sum SHA256SUMS) { tar.exe -xf "$name.zip"; if ($?) { & ".\$name\agent-mcp-for-firefox.exe" setup } } else { "The checksum is wrong." }
    ```
 
    The programs aren't signed. If you download them with a browser instead, macOS or Windows may refuse to start them.
 
 2. Answer setup's questions. It lists what it will write before it starts, and lets you choose if there is more than one Firefox or profile.
 
-   Copying the script needs administrator rights; nothing else does. On Linux it goes to `/etc/firefox`, which every Firefox on the computer reads, and on Windows and macOS into Firefox's own folder. The Windows prompt names an unknown publisher, because the program isn't signed. A Firefox loads only one AutoConfig script. If setup finds one that ours would replace, it stops and changes nothing.
+   Copying the script may need administrator rights; nothing else does. On Linux it goes to `/etc/firefox`, which every Firefox on the computer reads, and on Windows and macOS into Firefox's own folder. The Windows prompt names an unknown publisher, because the program isn't signed. A Firefox loads only one AutoConfig script. If setup finds one that ours would replace, it stops and changes nothing.
 
    Setup also puts a copy of the program in `~/.local/share/agent-mcp-for-firefox` (or in the same folder of `XDG_DATA_HOME` if that is set), on macOS in `~/Library/Application Support/agent-mcp-for-firefox` and on Windows in `%LOCALAPPDATA%\agent-mcp-for-firefox`. Everything uses that copy from then on, so you can delete the download.
 
@@ -127,7 +127,7 @@ You need Linux, Windows or macOS, and Firefox 153 or newer from Mozilla. Ubuntu'
 
 **Update:** download the new version, run its setup in the same way, and restart Firefox. Your settings and the token stay.
 
-**Remove:** run the same command with `uninstall` instead of `status`. It removes everything that setup added, turns off the service, and asks about files that were changed since, such as your settings. Your profile and its data stay.
+**Remove:** run the same command with `uninstall` instead of `status`. It removes everything that setup added, turns off the service, and asks about files that were changed since, such as your settings. Windows can't delete a running program, so there uninstall moves its own copy and says which folder you can delete. Your profile and its data stay.
 
 ## Settings
 
@@ -217,7 +217,7 @@ One step of setup may need `sudo`, the Windows administrator prompt, or a switch
 ## Limits
 
 - **A Firefox update could break this at any time.** It relies on AutoConfig scripts running with full rights, and on parts of Firefox that Mozilla doesn't promise to keep.
-- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. On Linux arm64, only with Release. Builds made by Linux distributions are not tested. Flatpak and the Microsoft Store app are not supported.
+- Tested on Linux x86-64 with Mozilla's own builds: Release 162.0.2, ESR 153.9.0, Beta 163.0b7 and Nightly 164.0a1. On Linux arm64, macOS 26 with Apple silicon and Windows Server 2025 on x86-64, only with Release. Other versions of macOS and Windows are not tested. Builds made by Linux distributions are not tested. Flatpak and the Microsoft Store app are not supported.
 - Ubuntu's Snap has only had a short test: setup, opening and reading a page, and uninstall. Uploads may not work there, because the Snap limits which folders Firefox can read.
 - The settings are only as safe as your user account. A program that runs as you, including an agent with a shell, can edit the file.
 - It works in one profile of one Firefox, and all agents share the same tabs and settings.

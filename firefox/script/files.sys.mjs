@@ -32,9 +32,9 @@ export async function openUpload(call, frame, path) {
 }
 
 /** The file that a path really leads to, without ".." and links, or null. */
-function resolve(path) {
+function resolve(path, mayBeRemote) {
   try {
-    const file = new FileUtils.File(realPath(path));
+    const file = new FileUtils.File(realPath(path, mayBeRemote));
     file.normalize();
     return file.exists() ? file : null;
   } catch {
@@ -50,8 +50,22 @@ function isInside(file, folder) {
   return Boolean(folder && parent);
 }
 
-/** Passwords, cookies, cached pages and this program's own token are in there. */
+/**
+ * Passwords, cookies, cached pages and this program's own token are in there. If
+ * it can't be known where one of these folders really is, every file counts.
+ */
 const isInProfile = (file) =>
-  ["ProfD", "ProfLD", "UAppData", "DefProfLRt"].some((key) =>
-    isInside(file, resolve(Services.dirsvc.get(key, Ci.nsIFile).path)),
-  );
+  ["ProfD", "ProfLD", "UAppData", "DefProfLRt"].some((key) => {
+    const folder = Services.dirsvc.get(key, Ci.nsIFile);
+    const found = resolve(folder.path, true);
+    return found ? isInside(file, found) : !isMissing(folder);
+  });
+
+function isMissing(folder) {
+  try {
+    folder.isDirectory();
+    return false;
+  } catch (error) {
+    return error.result === Cr.NS_ERROR_FILE_NOT_FOUND;
+  }
+}

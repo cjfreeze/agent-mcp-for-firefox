@@ -618,7 +618,7 @@ func (f *fixture) openSilently(port, count int) {
 
 func TestSilentConnectionsCannotLockOutAgents(t *testing.T) {
 	most := 2 * maxHTTPNewcomers
-	if runtime.GOOS == "windows" { // It refuses connections when too many wait, so stay below the limit.
+	if runtime.GOOS != "linux" { // Others refuse or delay new connections once the service can't take more.
 		most = maxHTTPNewcomers - maxAgents
 	}
 	for _, count := range []int{200, most} {

@@ -3,8 +3,11 @@
 package test
 
 import (
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"testing"
 
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/app"
 )
@@ -21,6 +24,24 @@ func configFiles() (map[string]string, error) {
 	}
 	delete(found, filepath.Join(configFolder, "defaults/pref/channel-prefs.js")) // Firefox's own.
 	return found, nil
+}
+
+// Uninstall knows one folder, so the script must leave the old one first.
+func TestSetupWithAnotherFirefox(t *testing.T) {
+	c := newComputer(t)
+	c.setup()
+	other := c.addFirefox("other", "Firefox", "162.0")
+	c.refuses("run uninstall first", "setup", "--yes", "--firefox", other)
+
+	// Once the old Firefox is gone, what the new one has already isn't setup's own.
+	check(t, removeConfigFiles())
+	check(t, exec.Command(program, "system-files", "--folder", other, "--write=true").Run())
+	before := filesIn(c.files(), other)
+	c.setup("--firefox", other)
+	c.uninstall()
+	if after := filesIn(c.files(), other); len(before) == 0 || !maps.Equal(before, after) {
+		t.Errorf("of %d files, uninstall left %d", len(before), len(after))
+	}
 }
 
 func configFolders() ([]string, error) { return pathsIn(configFolder, app.Name) }

@@ -41,6 +41,16 @@ func checkPrivate(t *testing.T, path string) {
 	}
 }
 
+// unreachable returns a folder that nobody can look into.
+func unreachable(t *testing.T) string {
+	parent := t.TempDir()
+	folder := filepath.Join(parent, "profile")
+	check(t, os.Mkdir(folder, 0o700))
+	check(t, os.Chmod(parent, 0))
+	t.Cleanup(func() { check(t, os.Chmod(parent, 0o700)) })
+	return folder
+}
+
 // sudo stands in for the real one: it makes the folder writable for one command.
 const sudo = `#!/bin/sh
 echo "$@" >>"$0.log"
@@ -127,6 +137,24 @@ func TestOnlyOwnAutostartIsRemoved(t *testing.T) {
 	}
 }
 
+func TestUnreadableAutostartFileStays(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	c := newComputer(t)
+	path := autostartFile(c.home)
+	c.write(path, "mine", 0o200)
+	output, err := c.run("setup", "--yes", "--firefox", firefoxPath)
+	if err == nil || !strings.Contains(output, "can't read "+path) {
+		t.Errorf("setup: %v\n%s", err, output)
+	}
+	check(t, os.Chmod(path, 0o600))
+	c.kept(path, "mine")
+	if len(filesIn(c.files(), configFolder)) > 0 {
+		t.Error("setup changed something")
+	}
+}
+
 func TestAutostartTurnedOff(t *testing.T) {
 	c := newComputer(t)
 	c.setup()
@@ -138,6 +166,16 @@ func TestAutostartTurnedOff(t *testing.T) {
 	if detail, isBroken := c.status().broken()["Autostart"]; isBroken {
 		t.Errorf("after the repair, status says %q", detail)
 	}
+}
+
+// keepFromRemoval makes a file impossible to remove until the test ends.
+func keepFromRemoval(t *testing.T, path string) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove every file")
+	}
+	folder := filepath.Dir(path)
+	check(t, os.Chmod(folder, 0o555))
+	t.Cleanup(func() { check(t, os.Chmod(folder, 0o755)) })
 }
 
 // unquoted undoes the quotes around a path that has a space in it.

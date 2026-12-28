@@ -8,6 +8,7 @@
 - **Any program that runs as you can read the token, and can change the settings.** So can an agent with a shell.
 - **With the token off, any program on this computer can control the browser.** If you also open the port to a network, so can anyone who reaches it. Traffic isn't encrypted.
 - **Any program on this computer can keep the service busy** with more than a thousand connections, and so can anyone who reaches the port. On Windows, more than 200 new ones at once can do so for a moment. That blocks your agents, but gives no access.
+- **A program that takes the port before the service does gets the token**, because agents then send it there. The service says that the port is in use, and doesn't start. If you didn't expect that, stop that program and [change the token](#changing-the-token).
 - **Web pages can carry instructions aimed at your agent.** The tools mark page content as untrusted, and site settings limit the damage, but neither prevents it.
 - **Scripts together with saved logins or cards let an agent read the filled values.** A script may also leave code running in the page until you reload it.
 

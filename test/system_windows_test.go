@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -76,6 +77,45 @@ func checkPrivate(t *testing.T, path string) {
 
 func (c *computer) addPrograms() {}
 
+// keepFromRemoval makes a file impossible to remove until the test ends.
+func keepFromRemoval(t *testing.T, path string) {
+	name, err := syscall.UTF16PtrFromString(path)
+	check(t, err)
+	file, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, 0, 0)
+	check(t, err)
+	t.Cleanup(func() { syscall.CloseHandle(file) })
+}
+
+// unreachable returns a folder on a share that doesn't exist.
+func unreachable(*testing.T) string { return `\\localhost\no-such-share\profile` }
+
+// The profile can be on a server that also has a drive letter.
+func TestUploadFromProfileOnShare(t *testing.T) {
+	folder := t.TempDir()
+	share := `\\localhost\` + strings.Replace(folder, ":", "$", 1)
+	if _, err := os.Stat(share); err != nil {
+		t.Skipf("this account can't open its own drive as a share: %v", err)
+	}
+	drive := "Z:"
+	for _, err := os.Stat(drive + `\`); err == nil; _, err = os.Stat(drive + `\`) {
+		drive = string(drive[0]-1) + ":"
+	}
+	if output, err := exec.Command("net", "use", drive, share[:len(`\\localhost\C$`)], "/persistent:no").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	t.Cleanup(func() { exec.Command("net", "use", drive, "/delete", "/yes").Run() })
+
+	s := startSites(t)
+	b := start(t, "full_access = on")
+	b.write(filepath.Join(folder, "secret.txt"), "secret")
+	mapped := drive + folder[2:] + `\secret.txt`
+	p := b.page(s.url("one.test", "/form"))
+	upload := args{"element": p.ref(`file upload "File"`), "path": mapped}
+	b.succeeds(p.try("upload_file", upload))
+	b.cacheIn(share)
+	b.fails(p.try("upload_file", upload), "There is no file")
+}
+
 // Windows doesn't replace a file that another program has open.
 func TestSettingsAreSavedOnceTheFileIsFree(t *testing.T) {
 	b := start(t, allowAll)
@@ -126,6 +166,11 @@ func TestAutostart(t *testing.T) {
 	if kept, _, err := key.GetStringValue(app.Name); kept != "mine.exe" {
 		t.Errorf("setup changed another program's entry to %q, %v", kept, err)
 	}
+	check(t, key.SetDWordValue(app.Name, 1)) // Not a string.
+	c.refuses("can't read ", "setup", "--yes", "--firefox", firefoxPath)
+	if kept, _, err := key.GetIntegerValue(app.Name); kept != 1 {
+		t.Errorf("setup changed another program's entry to %d, %v", kept, err)
+	}
 }
 
 // Windows neither replaces nor deletes a program that is running.
@@ -162,9 +207,16 @@ func TestCopyThatIsRunning(t *testing.T) {
 	if detail := c.status().detail("Program"); detail != app.Version+", "+c.copied() {
 		t.Errorf("status says %q", detail)
 	}
-	if output := c.uninstall(); !strings.Contains(output, c.copied()+" was moved to ") {
-		t.Errorf("uninstall printed:\n%s", output)
+	other := filepath.Join(t.TempDir(), filepath.Base(c.copied()))
+	c.write(other, "mine", 0o644)
+	t.Setenv("TMP", filepath.Dir(other))
+	output := c.uninstall()
+	moved, err := filepath.Glob(filepath.Join(c.home, "Local", app.Name+"-removed-*", filepath.Base(c.copied())))
+	if err != nil || len(moved) != 1 || !strings.Contains(output, "moved to "+filepath.Dir(moved[0])+". ") {
+		t.Fatalf("uninstall moved the program to %v, %v, and printed:\n%s", moved, err, output)
 	}
+	c.kept(moved[0], changed)
+	c.kept(other, "mine")
 	if _, err := os.Stat(filepath.Dir(c.copied())); err == nil {
 		t.Error("uninstall left the copy")
 	}

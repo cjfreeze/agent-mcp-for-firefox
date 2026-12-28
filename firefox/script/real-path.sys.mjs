@@ -15,10 +15,17 @@ const LONGEST_MAC_PATH = 1024;
  * can't: on Windows it doesn't follow them, and on macOS it misses that some
  * folders have a second path, such as /System/Volumes/Data/Users for /Users.
  * Throws if there is no such file.
+ *
+ * On Windows, paths like \\server\share are refused before they are opened,
+ * because that would sign the user in to another computer. The caller can allow
+ * them for a folder that Firefox uses anyway.
  */
-export function realPath(path) {
+export function realPath(path, mayBeRemote = false) {
   switch (AppConstants.platform) {
     case "win":
+      if (!mayBeRemote && !/^[a-z]:[\\/]/i.test(path)) {
+        throw new Error("Not a complete path with a drive letter.");
+      }
       return windowsPath(path);
     case "macosx":
       return macPath(new FileUtils.File(path).path); // This refuses incomplete paths.
@@ -27,14 +34,7 @@ export function realPath(path) {
   }
 }
 
-/**
- * Paths like \\server\share are refused before they are opened, because that
- * would sign the user in to another computer.
- */
 function windowsPath(path) {
-  if (!/^[a-z]:[\\/]/i.test(path)) {
-    throw new Error("Not a complete path with a drive letter.");
-  }
   const ctypes = loadCtypes();
   const kernel32 = ctypes.open("kernel32.dll");
   try {

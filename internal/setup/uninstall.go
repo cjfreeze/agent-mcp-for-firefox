@@ -60,7 +60,10 @@ func Uninstall(args []string) error {
 	slices.Reverse(folders)
 	remove, changed := compare(folder, slices.Sorted(maps.Keys(record.Files)), record.Files, firefox.Files())
 	removeOwn, changedOwn := compare(string(dir), slices.Sorted(maps.Keys(record.ProfileFiles)), record.ProfileFiles, nil)
-	contents, _ := readAutostart(autostart)
+	contents, err := findAutostart(autostart)
+	if err != nil {
+		return err
+	}
 	isOurs := contents != nil && record.Autostart != ""
 	isFound := !isOurs && bytes.Equal(contents, autostartEntry(record.Program.Path))
 	removeEntry := isOurs && state.Hash(contents) == record.Autostart
@@ -81,9 +84,9 @@ func Uninstall(args []string) error {
 	})
 	switch {
 	case len(remove) > 0:
-		fmt.Printf("  %d files in %s, which needs %s\n", len(remove), folder, needed)
+		fmt.Printf("  %d files in %s, which may need %s\n", len(remove), folder, needed)
 	case onlyFolders:
-		fmt.Printf("  the empty folders in %s, which needs %s\n", folder, needed)
+		fmt.Printf("  the empty folders in %s, which may need %s\n", folder, needed)
 	}
 	if removeEntry {
 		fmt.Printf("  %s\n", autostart)
@@ -133,6 +136,13 @@ func Uninstall(args []string) error {
 		remove, removeOwn, removeEntry = append(remove, changed...), append(removeOwn, changedOwn...), isOurs
 		removeCopy = isOurCopy
 	}
+	_, err = os.Stat(filepath.Join(folder, autoConfigFile))
+	keepsConfig := slices.Contains(remove, configFile) && !slices.Contains(remove, autoConfigFile) && !errors.Is(err, fs.ErrNotExist)
+	if keepsConfig {
+		remove = slices.DeleteFunc(remove, func(name string) bool { return name == configFile })
+		fmt.Printf("%s stays, because Firefox doesn't start without it as long as %s is there.\n",
+			filepath.Join(folder, configFile), filepath.Join(folder, autoConfigFile))
+	}
 
 	// This comes first, because it is the step that can be refused.
 	if len(remove) > 0 || onlyFolders {
@@ -161,15 +171,19 @@ func Uninstall(args []string) error {
 			return err
 		}
 	}
-	if isForeign {
-		fmt.Printf("%s stays, because setup didn't create it.\n", record.Program.Path)
-	} else if removeCopy || copied == nil {
-		removeFolder(filepath.Dir(record.Program.Path))
-	}
 	if err := state.Forget(); err != nil {
 		return err
 	}
-	if left := len(firefox.Files()) - len(differentFiles(folder)); left > 0 {
+	if isForeign {
+		fmt.Printf("%s stays, because setup didn't create it.\n", record.Program.Path)
+	} else if removeCopy || copied == nil {
+		removeFolder(filepath.Dir(record.Program.Path)) // On macOS, the record was in it too.
+	}
+	left := len(firefox.Files()) - len(differentFiles(folder))
+	if keepsConfig {
+		left--
+	}
+	if left > 0 {
 		fmt.Printf("%d files stay in %s, because setup didn't create them.\n", left, folder)
 	}
 	fmt.Println("\nRemoved. If Firefox is open, restart it.")
