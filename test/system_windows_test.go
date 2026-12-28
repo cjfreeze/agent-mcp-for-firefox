@@ -76,6 +76,16 @@ func checkPrivate(t *testing.T, path string) {
 
 func (c *computer) addPrograms() {}
 
+// Windows doesn't replace a file that another program has open.
+func TestSettingsAreSavedOnceTheFileIsFree(t *testing.T) {
+	b := start(t, allowAll)
+	file, err := os.Open(b.dir.Config())
+	check(t, err)
+	time.AfterFunc(500*time.Millisecond, func() { file.Close() })
+	b.clickButton()
+	b.savesOff()
+}
+
 func TestAutostart(t *testing.T) {
 	c := newComputer(t)
 	key, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE)

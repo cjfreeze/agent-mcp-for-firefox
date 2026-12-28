@@ -194,7 +194,8 @@ func (b *browser) configure(settings string) {
 	b.settings = settings
 	update := b.dir.Config() + ".test"
 	b.write(update, fmt.Sprintf("port = %d\nlink_port = %d\n%s\n", b.port, b.linkPort, settings))
-	check(b, os.Rename(update, b.dir.Config())) // Nobody may read half a file.
+	// Nobody may read half a file. Windows refuses while the service or Firefox reads the old one.
+	b.eventually("the settings to be replaced", func() bool { return os.Rename(update, b.dir.Config()) == nil })
 }
 
 func (b *browser) write(path, text string) {

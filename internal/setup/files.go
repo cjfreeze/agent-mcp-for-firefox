@@ -161,6 +161,7 @@ func changeFilesHere(folder string, write bool, remove []string) error {
 	for _, name := range remove {
 		removeOne := root.Remove
 		if name == "." {
+			root.Close() // Windows doesn't remove a folder that is open.
 			name, removeOne = folder, os.Remove
 		}
 		// ErrExist means that something else is in the folder, so it stays.

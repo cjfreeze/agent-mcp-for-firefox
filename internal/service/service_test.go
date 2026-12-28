@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -611,7 +612,11 @@ func (f *fixture) openSilently(port, count int) {
 }
 
 func TestSilentConnectionsCannotLockOutAgents(t *testing.T) {
-	for _, count := range []int{200, 2 * maxHTTPNewcomers} {
+	most := 2 * maxHTTPNewcomers
+	if runtime.GOOS == "windows" { // It refuses connections instead of letting that many wait.
+		most = maxHTTPNewcomers - maxAgents
+	}
+	for _, count := range []int{200, most} {
 		f := start(t)
 		f.openSilently(f.port, count)
 		for range 5 {

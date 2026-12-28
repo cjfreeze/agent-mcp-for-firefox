@@ -4,13 +4,23 @@ package config
 
 import (
 	"bufio"
+	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cjfreeze/agent-mcp-for-firefox/internal/state"
+)
+
+const (
+	readAttempts = 10
+	readInterval = 20 * time.Millisecond
 )
 
 type Endpoint struct {
@@ -54,7 +64,7 @@ func HasToken(dir state.Dir) bool {
 }
 
 func readToken(dir state.Dir) (string, error) {
-	text, err := os.ReadFile(dir.Token())
+	text, err := read(dir.Token())
 	if err != nil {
 		return "", err
 	}
@@ -65,15 +75,25 @@ func readToken(dir state.Dir) (string, error) {
 	return token, nil
 }
 
+// read tries again for a moment on Windows, which can refuse to open a file
+// while Firefox replaces it.
+func read(path string) ([]byte, error) {
+	for attempt := 1; ; attempt++ {
+		text, err := os.ReadFile(path)
+		if err == nil || runtime.GOOS != "windows" || errors.Is(err, fs.ErrNotExist) || attempt == readAttempts {
+			return text, err
+		}
+		time.Sleep(readInterval)
+	}
+}
+
 func (e *Endpoint) readConfig(path string) error {
-	file, err := os.Open(path)
+	text, err := read(path)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-
 	seen := map[string]bool{}
-	lines := bufio.NewScanner(file)
+	lines := bufio.NewScanner(bytes.NewReader(text))
 	for number := 1; lines.Scan(); number++ {
 		line := strings.TrimSpace(lines.Text())
 		if strings.HasPrefix(line, "[") {

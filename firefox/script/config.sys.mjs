@@ -1,8 +1,10 @@
-import { setInterval } from "resource://gre/modules/Timer.sys.mjs";
+import { setInterval, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 import { NAME, paths } from "./app.sys.mjs";
 import { addSite, changeSetting, removeSite, Settings } from "./settings-file.sys.mjs";
 
 const CHECK_INTERVAL = 1000;
+const REPLACE_ATTEMPTS = 20;
+const REPLACE_INTERVAL = 50;
 
 // Says that access is off until the config file says so too, so that turning it
 // off lasts even if the file can't be changed.
@@ -180,5 +182,16 @@ export async function replaceFile(path, contents) {
   const temporary = `${path}.new`;
   await IOUtils.writeUTF8(temporary, contents);
   await IOUtils.setPermissions(temporary, 0o600);
-  await IOUtils.move(temporary, path);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await IOUtils.move(temporary, path);
+      return;
+    } catch (problem) {
+      // On Windows this fails while another program has the file open, as the service does every second.
+      if (attempt === REPLACE_ATTEMPTS) {
+        throw problem;
+      }
+      await new Promise((resolve) => setTimeout(resolve, REPLACE_INTERVAL));
+    }
+  }
 }

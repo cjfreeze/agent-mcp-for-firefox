@@ -30,11 +30,13 @@ jobs:
       - run: go vet ./...
       - run: go test -count=1 ./internal/...
       - name: Install Firefox
+        if: ${{ !cancelled() }}
         run: |
           curl -fsSLo installer.exe "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US"
           7z x -y "-o$RUNNER_TEMP/firefox" installer.exe core > installer.log && rm installer.exe installer.log
           grep ^Version= "$RUNNER_TEMP/firefox/core/application.ini"
       - name: Test
+        if: ${{ !cancelled() }}
         env:
           FIREFOX: ${{ runner.temp }}\firefox\core\firefox.exe
         run: go test -count=1 -timeout 25m ./test

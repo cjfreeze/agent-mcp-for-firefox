@@ -13,13 +13,18 @@ const token = "0123456789abcdef0123456789abcdef"
 func load(t *testing.T, config, token string) (Endpoint, error) {
 	t.Helper()
 	dir := state.InProfile(t.TempDir())
+	write(t, dir, config, token)
+	return Load(dir)
+}
+
+func write(t *testing.T, dir state.Dir, config, token string) {
+	t.Helper()
 	for path, text := range map[string]string{dir.Config(): config, dir.Token(): token} {
 		os.Mkdir(string(dir), 0o700)
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return Load(dir)
 }
 
 func TestDefaults(t *testing.T) {
